@@ -1,3 +1,4 @@
+import { registryEntities, packageGroups } from './package-registry.js';
 import { CARRIER_LOGOS } from './carrier-logos.js';
 import { LitElement, html } from 'lit';
 import './Home-Assistant-Mail-And-Packages-Custom-Card-editor.js';
@@ -40,6 +41,13 @@ function hasConfigOrEntityChanged(element, changedProps) {
         "fedex_packages", "ups_packages", "usps_packages", "amazon_packages",
         "walmart_packages", "home_depot_packages", "usps_mail", "gif_sensor", "camera_entity"
     ];
+    const previousRegistries = registryEntities(previous, element._config);
+    const currentRegistries = registryEntities(element.hass, element._config);
+    if (previousRegistries.length !== currentRegistries.length ||
+        currentRegistries.some(id => previous.states[id] !== element.hass.states[id]) ||
+        previous.config?.time_zone !== element.hass.config?.time_zone) {
+        return true;
+    }
     return entityKeys.some((key) => {
         const entityId = element._config[key];
         return entityId && previous.states[entityId] !== element.hass.states[entityId];
@@ -58,8 +66,11 @@ class MailAndPackagesCard extends LitElement {
         return document.createElement("mail-and-packages-card-editor");
     }
 
-    static getStubConfig() {
-        return {};
+    static getStubConfig(hass) {
+        const sensors = Object.keys(hass?.states || {});
+        const updated = sensors.find(id => id === 'sensor.mail_updated') ||
+            sensors.find(id => id.startsWith('sensor.') && id.endsWith('_mail_updated'));
+        return { updated: updated || 'sensor.mail_updated', name: 'Mail Summary', image: false };
     }
 
     setConfig(config) {
@@ -103,9 +114,10 @@ class MailAndPackagesCard extends LitElement {
       ${this.renderStyle()}
       <ha-card @click="${this._handleClick}">
         ${this._config.details !== false ? this.renderDetails(stateObj) : ""}
+        ${this.renderPackages()}
         ${this._config.image !== false ? this.renderImage(stateObj) : ""}
         ${this._config.camera !== false ? this.renderCamera(stateObj) : ""}
-        <span class="usps_update">V 0.9.1 Checked: ${stateObj.state}</span>
+        <span class="usps_update">V 0.10.0-beta.1 Checked: ${typeof this.hass.formatEntityState === "function" ? this.hass.formatEntityState(stateObj) : stateObj.state}</span>
       </ha-card>
     `;
     }
@@ -208,6 +220,68 @@ class MailAndPackagesCard extends LitElement {
     </ul>
     </div>
     `;
+    }
+
+    renderPackages() {
+        const result = packageGroups(this.hass, this._config);
+        if (!result) return "";
+        const {groups, available, total, today} = result;
+        const packageCount = groups.attention.length + groups.today.length + groups.transit.length;
+        const sections = [
+            ['Needs attention / out for delivery', groups.attention],
+            ['Arriving today', groups.today],
+            ['In transit / ETA pending', groups.transit],
+            ['Amazon orders', groups.orders],
+            ['Recently delivered', this._config.show_recently_delivered !== false ? groups.delivered : []]
+        ];
+        return html`
+        <section class="package-registry" aria-label="Package tracking details" @click=${event => event.stopPropagation()}>
+            <div class="registry-heading">
+                <div>
+                    <h2>Package tracking</h2>
+                    <small>From email notifications · Not live carrier tracking</small>
+                </div>
+                <span class="registry-count">${packageCount} active ${packageCount === 1 ? 'parcel' : 'parcels'}</span>
+            </div>
+            ${available < total ? html`<p class="registry-note">${available === 0 ? 'Package tracking unavailable.' : 'Some mailbox tracking data is unavailable.'}</p>` : ''}
+            ${available && !sections.some(([, records]) => records.length)
+                ? html`<p class="registry-note">No tracked packages or orders.</p>` : ''}
+            ${sections.map(([label, records]) => records.length ? html`
+                <div class="registry-section">
+                    <h3>${label}<span>${records.length}</span></h3>
+                    <ul class="registry-list">
+                        ${records.map(record => this.renderPackage(record, today))}
+                    </ul>
+                </div>
+            ` : '')}
+        </section>`;
+    }
+
+    renderPackage(record, today) {
+        const logo = CARRIER_LOGOS[record.carrier];
+        const eta = record.eta === today ? 'Today' : record.eta;
+        return html`
+        <li class="registry-item ${record.exception ? 'registry-exception' : ''}">
+            <div class="registry-carrier">
+                ${logo ? html`<img class="carrier-logo" src=${logo} alt="" width="24" height="24">`
+                    : html`<ha-icon icon="mdi:package-variant-closed"></ha-icon>`}
+            </div>
+            <div class="registry-description">
+                <div class="registry-primary">
+                    <strong>${record.carrierLabel}${record.kind === 'order' ? ' order' : ''}</strong>
+                    ${record.merchant && record.merchant.toLowerCase() !== record.carrierLabel.toLowerCase() ? html`<span> · ${record.merchant}</span>` : ''}
+                </div>
+                ${record.description ? html`<div class="registry-description-text">${record.description}</div>` : ''}
+                <div class="registry-identifier">
+                    ${record.kind === 'tracking' ? 'Tracking: ' : 'Order: '}
+                    ${record.tracking_url ? html`<a href=${record.tracking_url} target="_blank" rel="noopener noreferrer">${record.identifier}</a>` : record.identifier}
+                </div>
+            </div>
+            <div class="registry-meta">
+                <span class="registry-status">${record.exception ? 'Exception · ' : ''}${record.statusLabel}</span>
+                ${record.status !== 'delivered' ? html`<span class="registry-eta">${eta ? 'ETA ' + eta : 'ETA unknown'}</span>` : ''}
+            </div>
+        </li>`;
     }
 
     renderImage(image) {
@@ -366,6 +440,73 @@ class MailAndPackagesCard extends LitElement {
                     margin-top: 1em;
                 }
 
+                .package-registry {
+                    cursor: default;
+                    border-top: 1px solid var(--divider-color, #7775);
+                    padding-top: .8rem;
+                    margin: .8rem 0;
+                    color: var(--primary-text-color);
+                }
+                .registry-heading {
+                    display: flex;
+                    flex-wrap: wrap;
+                    align-items: center;
+                    justify-content: space-between;
+                    gap: .5rem;
+                }
+                .registry-heading h2 { font-size: 1.1rem; margin: 0; font-weight: 600; }
+                .registry-heading small, .registry-note { color: var(--secondary-text-color); }
+                .registry-count { font-size: .8rem; color: var(--secondary-text-color); }
+                .registry-section h3 {
+                    display: flex;
+                    align-items: center;
+                    justify-content: space-between;
+                    margin: .9rem 0 .3rem;
+                    font-size: .85rem;
+                    font-weight: 600;
+                    color: var(--secondary-text-color);
+                }
+                .registry-list { margin: 0; padding: 0; list-style: none; }
+                .registry-item {
+                    display: flex;
+                    flex-wrap: wrap;
+                    align-items: center;
+                    gap: .5rem;
+                    border-top: 1px solid var(--divider-color, #7773);
+                    padding: .65rem .25rem;
+                }
+                .registry-item:first-child { border-top: 0; }
+                .registry-carrier {
+                    display: flex;
+                    align-items: center;
+                    flex: 0 0 24px;
+                    color: var(--secondary-text-color);
+                }
+                .registry-description {
+                    flex: 1 1 8rem;
+                    min-width: 0;
+                    overflow-wrap: anywhere;
+                }
+                .registry-primary, .registry-description-text { font-size: .9rem; }
+                .registry-identifier {
+                    color: var(--secondary-text-color);
+                    font-size: .76rem;
+                    overflow-wrap: anywhere;
+                }
+                .registry-identifier a { text-decoration: underline; }
+                .registry-meta {
+                    flex: 0 1 auto;
+                    display: flex;
+                    flex-direction: column;
+                    text-align: right;
+                    gap: .15rem;
+                    font-size: .8rem;
+                    max-width: 100%;
+                    overflow-wrap: anywhere;
+                }
+                .registry-status { font-weight: 600; }
+                .registry-exception .registry-status { color: var(--error-color, #d32f2f); }
+                .registry-eta { color: var(--secondary-text-color); }
                 .usps_update {
                     font-size: .7em;
                 }
@@ -374,4 +515,18 @@ class MailAndPackagesCard extends LitElement {
     }
 
 }
-customElements.define("mail-and-packages-card", MailAndPackagesCard);
+if (!customElements.get("mail-and-packages-card")) {
+    customElements.define("mail-and-packages-card", MailAndPackagesCard);
+}
+if (typeof window !== "undefined") {
+    window.customCards = window.customCards || [];
+    if (!window.customCards.some(card => card.type === "mail-and-packages-card")) {
+        window.customCards.push({
+            type: "mail-and-packages-card",
+            name: "Mail and Packages",
+            description: "Mail summary, delivery counts, and optional email-derived package tracking.",
+            preview: true,
+            documentationURL: "https://github.com/lyonsad/Home-Assistant-Mail-And-Packages-Custom-Card"
+        });
+    }
+}

@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="560" height="578" viewBox="0 0 560 578">
+  <title>Illustration of the card with fictional package data</title>
+  <rect width="560" height="578" rx="14" fill="#151515"/>
+  <rect x="12" y="12" width="536" height="554" rx="12" fill="#222" stroke="#444"/>
+  <g font-family="system-ui,sans-serif" fill="#eee">
+    <text x="30" y="39" font-size="12" fill="#aaa">ILLUSTRATION · FICTIONAL DATA</text>
+    <text x="30" y="78" font-size="27">Mail Summary</text>
+    <text x="70" y="116" font-size="17">Deliveries: 1</text>
+    <text x="300" y="116" font-size="17">In Transit: 3</text>
+    <text x="32" y="151" font-size="14" fill="#bbb">Mail: 2   ·   USPS: 1   ·   UPS: 1   ·   FedEx: 1</text>
+    <text x="32" y="174" font-size="14" fill="#bbb">Amazon: 1  ·  Walmart: 0  ·  Home Depot: 0</text>
+    <path d="M30 194H530" stroke="#444"/>
+    <text x="30" y="224" font-size="20" font-weight="600">Package tracking</text>
+    <text x="530" y="224" text-anchor="end" font-size="13" fill="#bbb">3 active parcels</text>
+    <text x="30" y="245" font-size="12" fill="#bbb">From email notifications · Not live carrier tracking</text>
+    <text x="30" y="279" font-size="14" font-weight="600" fill="#bbb">Needs attention / out for delivery</text>
+    <text x="30" y="306" font-size="16" font-weight="600">FedEx</text>
+    <text x="530" y="306" text-anchor="end" font-size="14" font-weight="600">Out for delivery</text>
+    <text x="30" y="326" font-size="12" fill="#bbb">Tracking: DEMO-001</text>
+    <text x="530" y="326" text-anchor="end" font-size="12" fill="#bbb">ETA Today</text>
+    <text x="30" y="356" font-size="14" font-weight="600" fill="#bbb">Arriving today</text>
+    <text x="30" y="383" font-size="16" font-weight="600">USPS</text>
+    <text x="530" y="383" text-anchor="end" font-size="14" font-weight="600">In transit</text>
+    <text x="30" y="403" font-size="12" fill="#bbb">Tracking: DEMO-002</text>
+    <text x="530" y="403" text-anchor="end" font-size="12" fill="#bbb">ETA Today</text>
+    <text x="30" y="433" font-size="14" font-weight="600" fill="#bbb">In transit / ETA pending</text>
+    <text x="30" y="460" font-size="16" font-weight="600">UPS</text>
+    <text x="530" y="460" text-anchor="end" font-size="14" font-weight="600">In transit</text>
+    <text x="30" y="480" font-size="12" fill="#bbb">Tracking: DEMO-003</text>
+    <text x="530" y="480" text-anchor="end" font-size="12" fill="#bbb">ETA unknown</text>
+    <text x="30" y="510" font-size="14" font-weight="600" fill="#bbb">Amazon orders</text>
+    <text x="30" y="536" font-size="14">Amazon order · DEMO-ORDER</text>
+    <text x="530" y="536" text-anchor="end" font-size="14">Detected</text>
+  </g>
+</svg>

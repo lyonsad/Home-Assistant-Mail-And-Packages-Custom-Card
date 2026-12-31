@@ -1,11 +1,11 @@
 {
   "name": "mail-and-packages-card",
-  "version": "0.9.1",
+  "version": "0.10.0-beta.1",
   "private": true,
   "type": "module",
   "scripts": {
     "build": "rollup -c",
-    "test": "node tests/test-card.cjs && node tests/test-dom.mjs"
+    "test": "node tests/test-card.cjs && node tests/test-dom.mjs && node tests/test-registry.mjs"
   },
   "dependencies": {
     "lit": "3.3.3"
@@ -16,4 +16,3 @@
     "happy-dom": "20.14.5"
   }
 }
-

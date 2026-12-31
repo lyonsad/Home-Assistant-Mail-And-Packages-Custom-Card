@@ -1,82 +1,116 @@
-# Home-Assistant-Mail-And-Packages-Custom-Card
-A Custom Lovelace card to pull together the mail and packages sensors.
+# Mail and Packages Dashboard Card
 
-<img src="https://github.com/lyonsad/Home-Assistant-Mail-And-Packages-Custom-Card/blob/master/img/card-image.png?raw=true" alt="Preview of card" />
+A custom Home Assistant dashboard card that brings your mail, carrier deliveries, and individual package tracking together in one place.
 
-## Lovelace GUI Setup
+![Illustration of the package tracking dashboard with fictional package information](img/package-tracking-example.svg)
 
-## Manual Install
-Both JS files need to be stored inside the path/to/config/www/ folder. In the Lovelace reource URL path, local is the same as the www folder. Construct your path to the JS inside the www folder for the resurce URL. For the example below:
-```
-path/to/config/www/Home-Assistant-Mail-And-Packages-Custom-Card/Home-Assistant-Mail-And-Packages-Custom-Card.js
+## Features
 
-path/to/config/www/Home-Assistant-Mail-And-Packages-Custom-Card/Home-Assistant-Mail-And-Packages-Custom-Card-editor.js
-```
-Configuration > Lovelace Dashboards > Resources
+- Carrier summary with USPS, UPS, FedEx, Amazon, Walmart and Home Depot counts and recognizable logos.
+- Optional detailed package view: arrivals today, out-for-delivery items, exceptions, pending shipments, Amazon orders and recent deliveries.
+- Automatic discovery of package tracking sensors across multiple mailboxes, with duplicate records combined.
+- USPS Informed Delivery images through the integration's authenticated camera or signed image sensor.
+- Visual configuration editor, localized update times and bundled assets.
+- No additional email access, cloud AI, retailer scraping or tracking-service subscription required.
 
-```
+The card is compatible with the existing [Mail and Packages integration](https://github.com/moralmunky/Home-Assistant-Mail-And-Packages). Individual package details require the optional [package tracking beta](https://github.com/lyonsad/Home-Assistant-Mail-And-Packages/releases/tag/0.6.14-beta.1). Without it, the original summary continues to work.
+
+<!-- ha-marketplace:exclude-start -->
+## Installation
+
+[![Open in Home Assistant Marketplace](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=lyonsad&repository=Home-Assistant-Mail-And-Packages-Custom-Card&category=plugin)
+
+### Home Assistant Marketplace
+
+1. Open **Settings → Marketplace**.
+2. Use **Add from link** if this repository is not already listed.
+3. Enter `https://github.com/lyonsad/Home-Assistant-Mail-And-Packages-Custom-Card` and select the Dashboard (plugin) category.
+4. Install the card using the available release. To try individual package details, select [0.10.0-beta.1](https://github.com/lyonsad/Home-Assistant-Mail-And-Packages-Custom-Card/releases/tag/0.10.0-beta.1).
+5. Reload your browser.
+
+Adding a custom repository requires a Marketplace GitHub connection and administrator access. Marketplace is available in Home Assistant 2026.11 and newer. Existing dashboard configurations and resources can be retained; keep only one installed copy of the card. On earlier Home Assistant versions, use your existing custom dashboard repository manager, or install manually below.
+
+### Manual installation
+
+Download the bundled JavaScript from [Releases](https://github.com/lyonsad/Home-Assistant-Mail-And-Packages-Custom-Card/releases), or copy it from `dist/` into `config/www/Home-Assistant-Mail-And-Packages-Custom-Card/`.
+
+In **Settings → Dashboards → Resources**, add this JavaScript module:
+
+```yaml
 url: /local/Home-Assistant-Mail-And-Packages-Custom-Card/Home-Assistant-Mail-And-Packages-Custom-Card.js
-type: Javascript Module
+type: module
 ```
 
-## HACS Install
+The editor is included in the main bundle. Do not install the separate editor compatibility stub as another resource. Marketplace normally installs the dashboard resource automatically; YAML-managed resources may require manual registration using the URL shown during installation.
+<!-- ha-marketplace:exclude-end -->
 
-[HACS](https://hacs.xyz) will install the files and add an entry in the Lovelace resource
-* Have [HACS](https://hacs.xyz) installed in your instance of HASS
-* Add URL: **https://github.com/lyonsad/Home-Assistant-Mail-And-Packages-Custom-Card** as a custom repository with Type: **LOVELACE**
-* Navigate to the Frontend directory
-* Search for Mail and Packages, then choose install
-* You may need to empty your browser cache for the frontend to recognize the new files.
+## Configure your dashboard
 
-HACS install path
-```
-/path/to/config/www/community/Home-Assistant-Mail-And-Packages-Custom-Card/
-```
-Path HACS adds to Lovelace resources
-```
-/hacsfiles/Home-Assistant-Mail-And-Packages-Custom-Card/Home-Assistant-Mail-And-Packages-Custom-Card.js
-```
+Add **Mail and Packages** using the dashboard's card picker. Select the sensors from your existing integration in the visual editor.
 
-## Card Configuration
+A minimal manually configured card:
 
-Add a manual card then input the yaml below.
-```
-type: 'custom:mail-and-packages-card'
+```yaml
+type: custom:mail-and-packages-card
 name: Mail Summary
 updated: sensor.mail_updated
 details: true
 image: false
 ```
-Switch to the visual editor and complete the setup by assigning the sensors you have enabled in the [Mail and Packages integration](https://github.com/moralmunky/Home-Assistant-Mail-And-Packages).
 
-#### Walmart and Home Depot
-Enable the Walmart and Home Depot package sensors in the integration, then select them in the card's visual editor. You can also add these optional fields to your card YAML (use your actual entity IDs):
+Replace example entity IDs with your own.
+
+### Individual package tracking (optional)
+
+Install the [package tracking integration beta](https://github.com/lyonsad/Home-Assistant-Mail-And-Packages/releases/tag/0.6.14-beta.1). Retain your existing Mail and Packages configuration; do not delete the existing integration entry just to change the installed code. In the integration's **Configure → General settings**, enable **Enable detailed package tracking (local)**. After the integration has scanned your selected mailboxes, the card discovers the compatible **Tracked packages** sensors automatically.
+
+The detailed panel is grouped by:
+- Exceptions, out for delivery and ready for pickup
+- Arriving today
+- In transit or awaiting an ETA
+- Amazon orders
+- Recently delivered
+
+Dates use the Home Assistant configured timezone. Duplicate tracking records across mailboxes are combined using the newest status evidence and strongest status on ties. Delivered tracking records remain delivered. Amazon entries are order-level, not individual parcels; a delivery notification does not necessarily confirm that every item in an order arrived. Estimates and status are derived from emails, not live carrier queries.
+
+The visual editor provides these optional settings:
+
+```yaml
+package_details: true              # default: discover compatible sensors
+show_recently_delivered: true      # default: show delivered records
+# package_registry: sensor.mailbox_package_registry  # optional: restrict to one mailbox
+```
+
+Set `package_details: false` to retain a summary-only card. An unavailable registry is shown as unavailable, not as zero deliveries.
+
+### Walmart and Home Depot
+
+Enable the relevant package sensors in your integration and select them in the editor, or set:
 
 ```yaml
 walmart_packages: sensor.mail_walmart_packages
 home_depot_packages: sensor.mail_home_depot_packages
 ```
 
-Each configured sensor displays a service logo, count, and link to the store's order history alongside the existing carriers. Leave a field unset to omit that store.
+Leave an optional store field unset to omit it.
 
-#### USPS Mail Image Display
-The mail images can be displayed by using the mail_today.gif directly or use a [local file camera entity](https://github.com/moralmunky/Home-Assistant-Mail-And-Packages/wiki/Example-Automations-and-Templates#camera). Use the blue toggle switches to turn either option on or off.
+### USPS mail images
 
-* Mail GIF Location: The mail_today.gif file must be saved in the `www` folder for the front end to load it. If the image is saved directly in the `www` folder you will use the path `/local/mail_today.gif`. Please see the [Mail and Packages Integration](https://github.com/moralmunky/Home-Assistant-Mail-And-Packages/wiki/Configuration-and-Email-Settings#configuration) configuration section for the path the integration should be set to based on the type of HASS installation you are using. Random image file name setting should be turned off. 
+Prefer the integration's authenticated USPS camera or signed image URL sensor. Select the camera or sensor in the visual editor. Current Mail and Packages versions use private storage and authenticated image views. The card also supports older local image URLs, but do not put private mail scans in `www/` or disable image security. See the [secure image guide](https://github.com/moralmunky/Home-Assistant-Mail-And-Packages/wiki/USPS-Informed-Delivery-Image).
 
-* Camera Entity: Set up a [local file camera entity](https://www.home-assistant.io/integrations/local_file/) described in the [integrations WIKI](https://github.com/moralmunky/Home-Assistant-Mail-And-Packages/wiki/Example-Automations-and-Templates#camera). Set this option to the name of the local file camera entity you created.
+### Custom delivery message
 
+The optional delivery message is a user-defined [template sensor](https://www.home-assistant.io/integrations/template/), rather than a sensor supplied by the integration. See the [example templates](https://github.com/moralmunky/Home-Assistant-Mail-And-Packages/wiki/Example-Automations-and-Templates#post-0115).
 
-#### Delivery Message Sensor
-The delivery message sensor, `sensor.mail_delieveries`, is not created by the [Mail and Packages Integration](https://github.com/moralmunky/Home-Assistant-Mail-And-Packages/wiki/Example-Automations-and-Templates#post-0115). You must create a [template sensor](https://www.home-assistant.io/integrations/template/). This is left out of the integration on purpose so they can customize as they see fit.
+## Privacy
 
-<img src="https://github.com/lyonsad/Home-Assistant-Mail-And-Packages-Custom-Card/blob/master/img/visual-editor.png?raw=true" alt="Preview of visual-editor" />
+The card uses data already available to Home Assistant, including the compatible registry's `source: email_notifications` and `packages` attributes. Merchant and shipment descriptions are rendered as plain text. Tracking links are restricted to supported official HTTPS carrier hosts. All carrier assets are bundled; no external image host, credentials or additional API keys are needed. Existing mail-image behavior is unchanged.
 
-## Maintaining this fork
+Keep package details, tracking numbers and mail images off guest and public dashboards.
 
-This fork preserves the original summary layout and adds Walmart and Home Depot counts. Stable numbered releases are installed through HACS. Lit is bundled locally in the downloaded card; no external script host is required.
+## Development
 
-Development requires Node.js 20.19 or newer and pnpm. Edit the files in `src/`, then run:
+Requires Node.js 20.19 or newer and pnpm.
 
 ```sh
 pnpm install --frozen-lockfile
@@ -84,6 +118,16 @@ pnpm build
 pnpm test
 ```
 
-Commit the source, lockfile, tests, and generated `dist/` files together. The editor is included in the main bundle; the editor file in `dist/` remains a compatibility entry point. Tests cover rendering, editor changes, relevant entity updates, missing entities, image recovery, and the actual bundled Lit renderer.
+Edit source under `src/` and commit source, lockfile, tests and generated `dist/` files together. Attach the main built JS module to a GitHub release using the exact filename in the repository's `hacs.json` Marketplace metadata. The editor-only bundle remains a compatibility entry point.
 
-Carrier rows use bundled service logos; Mail uses a white mailbox icon on a matching blue square badge. Logos are included in the card bundle, so no external image requests or separate resource setup are needed. USPS, UPS, FedEx, and Amazon assets come from the existing custom card. Walmart uses its [official Spark](https://brandcenter.walmart.com/brand/brand-identity/spark), and Home Depot uses its [official logo](https://corporate.homedepot.com/media/home-depot-logojpg).
+CI checks the compiled bundle, rendering, editor changes, relevant entity updates, missing entities, image recovery, and Marketplace metadata. Prereleases are for testing. Marketplace validation intentionally excludes the unresolved license check for this custom repository. A full release and validation without exclusions are required before default-catalog eligibility.
+
+See the Home Assistant [dashboard packaging guide](https://contributors.home-assistant.io/marketplace/guides/dashboard/), [validation reference](https://contributors.home-assistant.io/marketplace/reference/validation/) and [catalog requirements](https://contributors.home-assistant.io/marketplace/guides/catalog/).
+
+## Credits and support
+
+Based on the [original Mail and Packages custom card](https://github.com/moralmunky/Home-Assistant-Mail-And-Packages-Custom-Card), maintained separately. Thanks to [@catongates](https://github.com/catongates) for [PR #1](https://github.com/lyonsad/Home-Assistant-Mail-And-Packages-Custom-Card/pull/1), suggesting the localized Checked timestamp and editor version correction.
+
+Carrier names and logos identify services only; their respective owners retain their rights. USPS, UPS, FedEx and Amazon assets come from the original card; Walmart uses its [official Spark](https://brandcenter.walmart.com/brand/brand-identity/spark) and Home Depot its [official logo](https://corporate.homedepot.com/media/home-depot-logojpg). This is an independent community project, not an official Home Assistant or carrier product. The original repository and this fork do not currently publish an express source-code license. An original-author-approved open source license is needed before default Marketplace catalog eligibility.
+
+For issues with this fork, include your Home Assistant version, card version and redacted configuration. Never include real tracking or order numbers, mailbox addresses, mail images, credentials or tokens.

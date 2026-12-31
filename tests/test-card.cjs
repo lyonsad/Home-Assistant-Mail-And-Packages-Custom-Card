@@ -8,9 +8,10 @@ LitElement.prototype.html = html;
 LitElement.prototype.css = html;
 class View extends LitElement {}
 const registry = new Map([['hui-masonry-view', View]]);
-const context = vm.createContext({Date, Event, __testLit: {LitElement, html, css:html}, customElements: {
+const context = vm.createContext({Date, Event, URL, __testLit: {LitElement, html, css:html}, customElements: {
   get: name => registry.get(name), define: (name, value) => registry.set(name, value)
 }});
+vm.runInContext(fs.readFileSync(root + 'src/package-registry.js', 'utf8').replace(/^export /gm, ''), context);
 vm.runInContext(fs.readFileSync(root + 'src/carrier-logos.js', 'utf8').replace('export const', 'const'), context);
 vm.runInContext('const {LitElement, html, css} = __testLit;\n' + fs.readFileSync(root + 'src/Home-Assistant-Mail-And-Packages-Custom-Card.js', 'utf8').replace(/^import .*;\n/gm, '').replace(/^import .*;\n/gm, ''), context);
 const Card = registry.get('mail-and-packages-card');
@@ -86,6 +87,13 @@ for (const url of ['/api/camera_proxy/camera.mail?token=test', '/api/camera_prox
   assert.ok(card.render().includes(url + (url.includes('?') ? '&' : '?') + 'interval=30'));
   checks++;
 }
+// PR #1: render the localized Home Assistant timestamp with a legacy fallback.
+card.setConfig({updated:'sensor.updated', image:false, camera:false});
+card.hass.formatEntityState = (stateObj) => 'formatted ' + stateObj.state;
+assert.ok(card.render().includes('Checked: formatted today'));
+delete card.hass.formatEntityState;
+assert.ok(card.render().includes('Checked: today'));
+checks++;
 card.setConfig({updated:'sensor.updated', camera:false, gif_sensor:'sensor.gif'});
 for (const state of [undefined, 'unknown', 'unavailable', '']) {
   card.hass.states['sensor.gif'] = state === undefined ? undefined : {state};

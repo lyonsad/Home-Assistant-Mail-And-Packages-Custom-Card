@@ -9,6 +9,8 @@ for (const name of ['window', 'document', 'customElements', 'HTMLElement', 'Docu
 window.customElements.define('ha-entity-picker', class extends window.HTMLElement {});
 await import('../dist/Home-Assistant-Mail-And-Packages-Custom-Card.js');
 const card = document.createElement('mail-and-packages-card');
+assert.equal(window.customCards.find(c => c.type === 'mail-and-packages-card').name,'Mail and Packages');
+assert.equal(card.constructor.getStubConfig({states:{'sensor.example_mail_updated':{}}}).updated, 'sensor.example_mail_updated');
 const config = {
     updated: 'sensor.imap_gmail_com_mail_updated', image: false,
     usps_mail: 'sensor.mail', usps_packages: 'sensor.usps', ups_packages: 'sensor.ups',
@@ -66,6 +68,50 @@ let clicked;
 card.addEventListener('hass-more-info', event => clicked = event.detail.entityId);
 card.shadowRoot.querySelector('ha-card').click();
 assert.equal(clicked, config.updated);
+// Synthetic, fictitious email-derived package registry fixtures.
+const parcel = {
+    id:'ups:tracking:DEMO123', carrier:'ups', kind:'tracking', identifier:'DEMO123',
+    tracking_number:'DEMO123', status:'out_for_delivery', exception:false,
+    merchant:'example.test', description:'<img src="https://attacker.test/tracking">',
+    tracking_url:'https://www.ups.com/track?tracknum=DEMO123'
+};
+const order = {
+    id:'amazon:order:DEMO-ORDER', carrier:'amazon', kind:'order', identifier:'DEMO-ORDER',
+    status:'detected', tracking_url:'javascript:alert(1)'
+};
+const delivered = {
+    id:'dhl:tracking:DEMO456', carrier:'dhl', kind:'tracking', identifier:'DEMO456',
+    status:'delivered', tracking_url:'https://www.dhl.com/track'
+};
+const fixture = {state:'1', attributes:{source:'email_notifications', packages:[parcel,order,delivered], active_orders:1, recently_delivered:1}};
+const previous = card.hass;
+assert.equal(card.shadowRoot.querySelector('.package-registry'), null);
+card.hass = {...previous, states:{...previous.states,'sensor.package_registry':fixture,'sensor.second_registry':fixture}};
+await card.updateComplete;
+assert.equal(card.shadowRoot.querySelectorAll('.registry-item').length, 3);
+assert.ok(card.shadowRoot.textContent.includes('1 active parcel'));
+assert.ok(card.shadowRoot.textContent.includes('Amazon order'));
+assert.ok(card.shadowRoot.textContent.includes('Recently delivered'));
+assert.ok(card.shadowRoot.textContent.includes('<img src="https://attacker.test/tracking">'));
+assert.equal(card.shadowRoot.querySelector('img[src="https://attacker.test/tracking"]'), null);
+assert.equal(card.shadowRoot.querySelector('a[href^="javascript:"]'), null);
+const link = card.shadowRoot.querySelector('a[href="https://www.ups.com/track?tracknum=DEMO123"]');
+assert.equal(link.rel, 'noopener noreferrer');
+clicked = undefined;
+link.dispatchEvent(new Event('click', {bubbles:true, cancelable:true}));
+assert.equal(clicked, undefined);
+card.setConfig({...config,show_recently_delivered:false});
+await card.updateComplete;
+assert.equal(card.shadowRoot.querySelectorAll('.registry-item').length, 2);
+card.setConfig({...config,package_details:false});
+await card.updateComplete;
+assert.equal(card.shadowRoot.querySelector('.package-registry'), null);
+assert.ok(card.shadowRoot.textContent.includes('Fedex: 2'));
+card.setConfig(config);
+await card.updateComplete;
+card.hass = previous;
+await card.updateComplete;
+assert.equal(card.shadowRoot.querySelector('.package-registry'), null);
 const editor = await card.constructor.getConfigElement();
 editor.hass = card.hass;
 document.body.append(editor);

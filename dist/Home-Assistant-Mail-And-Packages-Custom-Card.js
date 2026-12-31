@@ -1,3 +1,163 @@
+// The registry is optional. Existing summary sensors still supply the summary card.
+const CARRIERS = {
+    ups: 'UPS', fedex: 'FedEx', usps: 'USPS', amazon: 'Amazon',
+    dhl: 'DHL', ontrac: 'OnTrac'
+};
+const STATUS = {
+    detected: 'Detected', in_transit: 'In transit', out_for_delivery: 'Out for delivery',
+    ready_for_pickup: 'Ready for pickup', delivered: 'Delivered'
+};
+const STATUS_RANK = Object.keys(STATUS);
+const TRACKING_HOSTS = {
+    ups: ['ups.com', 'www.ups.com'],
+    fedex: ['fedex.com', 'www.fedex.com'],
+    usps: ['usps.com', 'www.usps.com', 'tools.usps.com'],
+    amazon: ['amazon.com', 'www.amazon.com'],
+    dhl: ['dhl.com', 'www.dhl.com', 'mydhl.express.dhl'],
+    ontrac: ['ontrac.com', 'www.ontrac.com']
+};
+
+function registryEntities(hass, config) {
+    if (config.package_details === false) return [];
+    const states = hass?.states || {};
+    const selected = typeof config.package_registry === 'string' && config.package_registry
+        ? [config.package_registry] : Object.keys(states);
+    return selected.sort().filter(id => id.startsWith('sensor.') &&
+        states[id]?.attributes?.source === 'email_notifications' &&
+        Array.isArray(states[id]?.attributes?.packages));
+}
+
+function safeTrackingUrl(record) {
+    if (typeof record.tracking_url !== 'string') return null;
+    try {
+        const url = new URL(record.tracking_url);
+        if (url.protocol !== 'https:' || url.username || url.password ||
+            url.port || !TRACKING_HOSTS[record.carrier]?.includes(url.hostname)) return null;
+        return url.href;
+    } catch {
+        return null;
+    }
+}
+
+function string(value, limit = 200) {
+    return typeof value === 'string' ? value.trim().slice(0, limit) : '';
+}
+function etaDate(value) {
+    if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
+    const date = new Date(value);
+    return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value ? value : null;
+}
+function dateNumber(value) {
+    const time = typeof value === 'string' ? Date.parse(value) : NaN;
+    return Number.isFinite(time) ? time : 0;
+}
+function normalize(record) {
+    if (!record || typeof record !== 'object' ||
+        !Object.hasOwn(CARRIERS, record.carrier) ||
+        !['tracking', 'order'].includes(record.kind) ||
+        (record.kind === 'order' && record.carrier !== 'amazon') ||
+        !Object.hasOwn(STATUS, record.status)) return null;
+    const identifier = string(record.identifier);
+    if (!identifier || record.id !== `${record.carrier}:${record.kind}:${identifier}`) return null;
+    return {
+        id: record.id,
+        carrier: record.carrier,
+        carrierLabel: CARRIERS[record.carrier],
+        kind: record.kind,
+        identifier,
+        tracking_number: record.kind === 'tracking' ? string(record.tracking_number) || identifier : null,
+        status: record.status,
+        statusLabel: record.kind === 'order' && record.status === 'delivered' ? 'Delivery reported' : STATUS[record.status],
+        exception: record.exception === true && record.status !== 'delivered',
+        eta: etaDate(record.eta),
+        merchant: string(record.merchant),
+        description: string(record.description),
+        tracking_url: safeTrackingUrl(record),
+        time: dateNumber(record.status_date) || dateNumber(record.last_seen) || dateNumber(record.first_seen),
+        lastSeen: dateNumber(record.last_seen)
+    };
+}
+
+function winner(a, b) {
+    // Delivery is terminal for a tracking identifier. A single Amazon order may
+    // contain multiple shipments, so order-level delivery is not terminal.
+    if (a.kind === 'tracking' && (a.status === 'delivered') !== (b.status === 'delivered')) {
+        return a.status === 'delivered' ? a : b;
+    }
+    if (a.time !== b.time) return a.time > b.time ? a : b;
+    const rank = STATUS_RANK.indexOf(a.status) - STATUS_RANK.indexOf(b.status);
+    if (rank !== 0) return rank > 0 ? a : b;
+    if (a.exception !== b.exception) return a.exception ? a : b;
+    if (a.lastSeen !== b.lastSeen) return a.lastSeen > b.lastSeen ? a : b;
+    return a;
+}
+
+function mergeRecords(a, b) {
+    const preferred = winner(a, b);
+    const other = preferred === a ? b : a;
+    // Fill descriptive metadata, but never revive old status, exception, or an
+    // outdated ETA from a superseded notification. Equal-time matching records
+    // may complement each other with an ETA.
+    return {
+        ...preferred,
+        merchant: preferred.merchant || other.merchant,
+        description: preferred.description || other.description,
+        tracking_url: preferred.tracking_url || other.tracking_url,
+        eta: preferred.eta || (preferred.time === other.time && preferred.status === other.status
+            ? other.eta : null)
+    };
+}
+
+function localToday(now, timeZone) {
+    try {
+        const parts = new Intl.DateTimeFormat('en-CA', {
+            timeZone, year: 'numeric', month: '2-digit', day: '2-digit'
+        }).formatToParts(now);
+        const part = type => parts.find(p => p.type === type).value;
+        return `${part('year')}-${part('month')}-${part('day')}`;
+    } catch {
+        return localToday(now, undefined);
+    }
+}
+
+function packageGroups(hass, config, now = new Date()) {
+    const ids = registryEntities(hass, config);
+    if (!ids.length) return null;
+    const records = new Map();
+    let available = 0;
+    for (const id of ids) {
+        const entity = hass.states[id];
+        if (['unknown', 'unavailable'].includes(entity.state)) continue;
+        available++;
+        const attrs = entity.attributes;
+        for (const field of ['packages', 'active_orders', 'recently_delivered']) {
+            if (!Array.isArray(attrs[field])) continue;
+            for (const raw of attrs[field]) {
+                const record = normalize(raw);
+                if (record) records.set(record.id, records.has(record.id) ? mergeRecords(records.get(record.id), record) : record);
+            }
+        }
+    }
+    const today = localToday(now, hass.config?.time_zone);
+    const groups = {
+        attention: [], today: [], transit: [], orders: [], delivered: []
+    };
+    for (const record of records.values()) {
+        if (record.status === 'delivered') groups.delivered.push(record);
+        else if (record.kind === 'order') groups.orders.push(record);
+        else if (record.exception || ['out_for_delivery', 'ready_for_pickup'].includes(record.status)) groups.attention.push(record);
+        else if (record.eta === today) groups.today.push(record);
+        else groups.transit.push(record);
+    }
+    const byEta = (a, b) => (a.eta || '9999').localeCompare(b.eta || '9999') || b.time - a.time || a.id.localeCompare(b.id);
+    groups.attention.sort((a, b) => Number(b.exception) - Number(a.exception) || byEta(a, b));
+    groups.today.sort(byEta);
+    groups.transit.sort(byEta);
+    groups.orders.sort(byEta);
+    groups.delivered.sort((a, b) => b.time - a.time || a.id.localeCompare(b.id));
+    return {groups, available, total: ids.length, today};
+}
+
 // Bundled logos avoid external requests and additional HACS asset paths.
 // USPS, UPS, FedEx, Amazon: existing custom-card src/img assets.
 // Walmart: https://brandcenter.walmart.com/brand/brand-identity/spark
@@ -137,6 +297,18 @@ class MailAndPackagesCardEditor extends i {
         return this._config.details !== false;
     }
 
+    get _package_details() {
+        return this._config.package_details !== false;
+    }
+
+    get _show_recently_delivered() {
+        return this._config.show_recently_delivered !== false;
+    }
+
+    get _package_registry() {
+        return this._config.package_registry || "";
+    }
+
     render() {
         if (!this.hass || !this._config) {
             return b ``;
@@ -152,7 +324,7 @@ class MailAndPackagesCardEditor extends i {
 
         return b `
       <div class="card-config">
-    Version: 0.8.0
+    Version: 0.10.0-beta.1
         <div>
           <paper-input
             label="Name"
@@ -165,6 +337,23 @@ class MailAndPackagesCardEditor extends i {
             .configValue="${"details"}"
             @change="${this._valueChanged}"
             >Show Details</ha-switch>
+            <ha-switch
+            .checked=${this._package_details}
+            .configValue=${"package_details"}
+            @change=${this._valueChanged}
+            >Show Package Tracking (when available)</ha-switch>
+            <ha-switch
+            .checked=${this._show_recently_delivered}
+            .configValue=${"show_recently_delivered"}
+            @change=${this._valueChanged}
+            >Show Recently Delivered Packages</ha-switch>
+            <paper-input
+                label="Package Registry Sensor (optional)"
+                .value=${this._package_registry}
+                .configValue=${"package_registry"}
+                @value-changed=${this._valueChanged}
+            ></paper-input>
+            <small>Leave blank to combine tracking records from all compatible mailboxes.</small>
           ${customElements.get("ha-entity-picker")
             ? b`
                 <ha-entity-picker
@@ -579,7 +768,7 @@ class MailAndPackagesCardEditor extends i {
             return;
         }
         const target = ev.target;
-        if (this[`_${target.configValue}`] === target.value) {
+        if (this[`_${target.configValue}`] === (target.checked !== undefined ? target.checked : target.value)) {
             return;
         }
         if (target.configValue) {
@@ -615,7 +804,9 @@ class MailAndPackagesCardEditor extends i {
     }
 }
 
-customElements.define("mail-and-packages-card-editor", MailAndPackagesCardEditor);
+if (!customElements.get("mail-and-packages-card-editor")) {
+    customElements.define("mail-and-packages-card-editor", MailAndPackagesCardEditor);
+}
 
 const curDatetime = new Date();
 
@@ -655,6 +846,13 @@ function hasConfigOrEntityChanged(element, changedProps) {
         "fedex_packages", "ups_packages", "usps_packages", "amazon_packages",
         "walmart_packages", "home_depot_packages", "usps_mail", "gif_sensor", "camera_entity"
     ];
+    const previousRegistries = registryEntities(previous, element._config);
+    const currentRegistries = registryEntities(element.hass, element._config);
+    if (previousRegistries.length !== currentRegistries.length ||
+        currentRegistries.some(id => previous.states[id] !== element.hass.states[id]) ||
+        previous.config?.time_zone !== element.hass.config?.time_zone) {
+        return true;
+    }
     return entityKeys.some((key) => {
         const entityId = element._config[key];
         return entityId && previous.states[entityId] !== element.hass.states[entityId];
@@ -673,8 +871,11 @@ class MailAndPackagesCard extends i {
         return document.createElement("mail-and-packages-card-editor");
     }
 
-    static getStubConfig() {
-        return {};
+    static getStubConfig(hass) {
+        const sensors = Object.keys(hass?.states || {});
+        const updated = sensors.find(id => id === 'sensor.mail_updated') ||
+            sensors.find(id => id.startsWith('sensor.') && id.endsWith('_mail_updated'));
+        return { updated: updated || 'sensor.mail_updated', name: 'Mail Summary', image: false };
     }
 
     setConfig(config) {
@@ -718,9 +919,10 @@ class MailAndPackagesCard extends i {
       ${this.renderStyle()}
       <ha-card @click="${this._handleClick}">
         ${this._config.details !== false ? this.renderDetails(stateObj) : ""}
+        ${this.renderPackages()}
         ${this._config.image !== false ? this.renderImage(stateObj) : ""}
         ${this._config.camera !== false ? this.renderCamera(stateObj) : ""}
-        <span class="usps_update">V 0.9.1 Checked: ${stateObj.state}</span>
+        <span class="usps_update">V 0.10.0-beta.1 Checked: ${typeof this.hass.formatEntityState === "function" ? this.hass.formatEntityState(stateObj) : stateObj.state}</span>
       </ha-card>
     `;
     }
@@ -823,6 +1025,68 @@ class MailAndPackagesCard extends i {
     </ul>
     </div>
     `;
+    }
+
+    renderPackages() {
+        const result = packageGroups(this.hass, this._config);
+        if (!result) return "";
+        const {groups, available, total, today} = result;
+        const packageCount = groups.attention.length + groups.today.length + groups.transit.length;
+        const sections = [
+            ['Needs attention / out for delivery', groups.attention],
+            ['Arriving today', groups.today],
+            ['In transit / ETA pending', groups.transit],
+            ['Amazon orders', groups.orders],
+            ['Recently delivered', this._config.show_recently_delivered !== false ? groups.delivered : []]
+        ];
+        return b`
+        <section class="package-registry" aria-label="Package tracking details" @click=${event => event.stopPropagation()}>
+            <div class="registry-heading">
+                <div>
+                    <h2>Package tracking</h2>
+                    <small>From email notifications · Not live carrier tracking</small>
+                </div>
+                <span class="registry-count">${packageCount} active ${packageCount === 1 ? 'parcel' : 'parcels'}</span>
+            </div>
+            ${available < total ? b`<p class="registry-note">${available === 0 ? 'Package tracking unavailable.' : 'Some mailbox tracking data is unavailable.'}</p>` : ''}
+            ${available && !sections.some(([, records]) => records.length)
+                ? b`<p class="registry-note">No tracked packages or orders.</p>` : ''}
+            ${sections.map(([label, records]) => records.length ? b`
+                <div class="registry-section">
+                    <h3>${label}<span>${records.length}</span></h3>
+                    <ul class="registry-list">
+                        ${records.map(record => this.renderPackage(record, today))}
+                    </ul>
+                </div>
+            ` : '')}
+        </section>`;
+    }
+
+    renderPackage(record, today) {
+        const logo = CARRIER_LOGOS[record.carrier];
+        const eta = record.eta === today ? 'Today' : record.eta;
+        return b`
+        <li class="registry-item ${record.exception ? 'registry-exception' : ''}">
+            <div class="registry-carrier">
+                ${logo ? b`<img class="carrier-logo" src=${logo} alt="" width="24" height="24">`
+                    : b`<ha-icon icon="mdi:package-variant-closed"></ha-icon>`}
+            </div>
+            <div class="registry-description">
+                <div class="registry-primary">
+                    <strong>${record.carrierLabel}${record.kind === 'order' ? ' order' : ''}</strong>
+                    ${record.merchant && record.merchant.toLowerCase() !== record.carrierLabel.toLowerCase() ? b`<span> · ${record.merchant}</span>` : ''}
+                </div>
+                ${record.description ? b`<div class="registry-description-text">${record.description}</div>` : ''}
+                <div class="registry-identifier">
+                    ${record.kind === 'tracking' ? 'Tracking: ' : 'Order: '}
+                    ${record.tracking_url ? b`<a href=${record.tracking_url} target="_blank" rel="noopener noreferrer">${record.identifier}</a>` : record.identifier}
+                </div>
+            </div>
+            <div class="registry-meta">
+                <span class="registry-status">${record.exception ? 'Exception · ' : ''}${record.statusLabel}</span>
+                ${record.status !== 'delivered' ? b`<span class="registry-eta">${eta ? 'ETA ' + eta : 'ETA unknown'}</span>` : ''}
+            </div>
+        </li>`;
     }
 
     renderImage(image) {
@@ -981,6 +1245,73 @@ class MailAndPackagesCard extends i {
                     margin-top: 1em;
                 }
 
+                .package-registry {
+                    cursor: default;
+                    border-top: 1px solid var(--divider-color, #7775);
+                    padding-top: .8rem;
+                    margin: .8rem 0;
+                    color: var(--primary-text-color);
+                }
+                .registry-heading {
+                    display: flex;
+                    flex-wrap: wrap;
+                    align-items: center;
+                    justify-content: space-between;
+                    gap: .5rem;
+                }
+                .registry-heading h2 { font-size: 1.1rem; margin: 0; font-weight: 600; }
+                .registry-heading small, .registry-note { color: var(--secondary-text-color); }
+                .registry-count { font-size: .8rem; color: var(--secondary-text-color); }
+                .registry-section h3 {
+                    display: flex;
+                    align-items: center;
+                    justify-content: space-between;
+                    margin: .9rem 0 .3rem;
+                    font-size: .85rem;
+                    font-weight: 600;
+                    color: var(--secondary-text-color);
+                }
+                .registry-list { margin: 0; padding: 0; list-style: none; }
+                .registry-item {
+                    display: flex;
+                    flex-wrap: wrap;
+                    align-items: center;
+                    gap: .5rem;
+                    border-top: 1px solid var(--divider-color, #7773);
+                    padding: .65rem .25rem;
+                }
+                .registry-item:first-child { border-top: 0; }
+                .registry-carrier {
+                    display: flex;
+                    align-items: center;
+                    flex: 0 0 24px;
+                    color: var(--secondary-text-color);
+                }
+                .registry-description {
+                    flex: 1 1 8rem;
+                    min-width: 0;
+                    overflow-wrap: anywhere;
+                }
+                .registry-primary, .registry-description-text { font-size: .9rem; }
+                .registry-identifier {
+                    color: var(--secondary-text-color);
+                    font-size: .76rem;
+                    overflow-wrap: anywhere;
+                }
+                .registry-identifier a { text-decoration: underline; }
+                .registry-meta {
+                    flex: 0 1 auto;
+                    display: flex;
+                    flex-direction: column;
+                    text-align: right;
+                    gap: .15rem;
+                    font-size: .8rem;
+                    max-width: 100%;
+                    overflow-wrap: anywhere;
+                }
+                .registry-status { font-weight: 600; }
+                .registry-exception .registry-status { color: var(--error-color, #d32f2f); }
+                .registry-eta { color: var(--secondary-text-color); }
                 .usps_update {
                     font-size: .7em;
                 }
@@ -989,4 +1320,18 @@ class MailAndPackagesCard extends i {
     }
 
 }
-customElements.define("mail-and-packages-card", MailAndPackagesCard);
+if (!customElements.get("mail-and-packages-card")) {
+    customElements.define("mail-and-packages-card", MailAndPackagesCard);
+}
+if (typeof window !== "undefined") {
+    window.customCards = window.customCards || [];
+    if (!window.customCards.some(card => card.type === "mail-and-packages-card")) {
+        window.customCards.push({
+            type: "mail-and-packages-card",
+            name: "Mail and Packages",
+            description: "Mail summary, delivery counts, and optional email-derived package tracking.",
+            preview: true,
+            documentationURL: "https://github.com/lyonsad/Home-Assistant-Mail-And-Packages-Custom-Card"
+        });
+    }
+}
