@@ -114,6 +114,7 @@ function normalize(record) {
         identifier,
         tracking_number: record.kind === 'tracking' ? string(record.tracking_number) || identifier : null,
         status: record.status,
+        statusDate: string(record.status_date, 40),
         statusLabel: record.kind === 'order' && record.status === 'delivered' ? 'Delivery reported' : STATUS[record.status],
         exception: record.exception === true && record.status !== 'delivered',
         eta: etaDate(record.eta),
@@ -192,8 +193,14 @@ export function packageGroups(hass, config, now = new Date(), knownIds = []) {
         attention: [], today: [], transit: [], orders: [], delivered: []
     };
     for (const record of records.values()) {
-        if (record.status === 'delivered') groups.delivered.push(record);
-        else if (record.kind === 'order') groups.orders.push(record);
+        if (record.status === 'delivered') {
+            // Deduplicate before hiding older deliveries, so yesterday's
+            // delivered parcel cannot reappear as a stale active notice.
+            const deliveredDay = etaDate(record.statusDate) ||
+                (record.statusDate.includes('T') && dateNumber(record.statusDate)
+                    ? localToday(new Date(record.statusDate), hass.config?.time_zone) : null);
+            if (deliveredDay === today) groups.delivered.push(record);
+        } else if (record.kind === 'order') groups.orders.push(record);
         else if (record.exception || ['out_for_delivery', 'ready_for_pickup'].includes(record.status)) groups.attention.push(record);
         else if (record.eta === today) groups.today.push(record);
         else groups.transit.push(record);

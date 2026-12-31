@@ -15,15 +15,19 @@ const c = example('usps', 'tracking', 'DEMO3', 'in_transit', {eta: '2027-01-02',
 const d = example('amazon', 'order', 'TESTORDER', 'detected', {eta: today});
 const deliveredOrder = example('amazon', 'order', 'TESTORDER-2', 'delivered');
 const e = example('dhl', 'tracking', 'DEMO4', 'delivered');
+const old = example('fedex', 'tracking', 'OLDPARCEL', 'delivered', {status_date:'2026-12-30'});
+const oldAmazon = example('amazon','order','OLDORDER','delivered',{status_date:'2026-12-30T18:00:00Z'});
+const missingDate = example('ups','tracking','NODATE','delivered',{status_date:undefined});
 const f = example('ontrac', 'tracking', 'DEMO5', 'detected', {eta: 'not-a-date'});
 const states = {
-    'sensor.alpha': sensor([a, b, c, d, e, f, deliveredOrder, null]),
+    'sensor.alpha': sensor([a, b, c, d, e, f, deliveredOrder, old, oldAmazon, missingDate, null]),
     'sensor.beta': sensor([
         {...a, status: 'detected', status_date: '2026-12-30T10:00:00Z', merchant:'Fictional Store', description:'Demo item', tracking_url:'https://www.ups.com/track'},
         {...d, status: 'delivered', status_date:'2026-12-30T10:00:00Z'},
         {...b, status: 'in_transit'}, // equal time, weaker
         {...e, status: 'in_transit', status_date: '2026-12-31T12:00:00Z'},
         {...f, id: 'invalid'},
+        {...old,status:'in_transit',status_date:'2026-12-29'},
         {...a, kind:'order', id:'ups:order:DEMO1'}
     ]),
     'sensor.other': {state:'1', attributes:{packages:[a]}},
@@ -43,6 +47,12 @@ assert.deepEqual(result.groups.orders.map(x=>x.id), [d.id]);
 assert.equal(result.groups.orders[0].tracking_number, null);
 assert.deepEqual(result.groups.delivered.map(x=>x.id), [deliveredOrder.id, e.id]);
 assert.equal(result.groups.delivered[0].statusLabel,'Delivery reported');
+assert.ok(!Object.values(result.groups).flat().some(x=>[old.id,oldAmazon.id,missingDate.id].includes(x.id)));
+const midnight = packageGroups(hass, {}, new Date('2027-01-01T06:00:01Z'));
+assert.equal(midnight.groups.delivered.length,0);
+const dateOnly = example('fedex','tracking','TODAYDATE','delivered',{status_date:today});
+const dateOnlyResult = packageGroups({states:{'sensor.alpha':sensor([dateOnly])},config:hass.config},{},now);
+assert.equal(dateOnlyResult.groups.delivered.length,1);
 assert.equal(result.groups.today[0].merchant,'Fictional Store');
 assert.equal(result.groups.today[0].description,'Demo item');
 assert.equal(result.groups.today[0].tracking_url,'https://www.ups.com/track');

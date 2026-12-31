@@ -114,6 +114,7 @@ function normalize(record) {
         identifier,
         tracking_number: record.kind === 'tracking' ? string(record.tracking_number) || identifier : null,
         status: record.status,
+        statusDate: string(record.status_date, 40),
         statusLabel: record.kind === 'order' && record.status === 'delivered' ? 'Delivery reported' : STATUS[record.status],
         exception: record.exception === true && record.status !== 'delivered',
         eta: etaDate(record.eta),
@@ -192,8 +193,14 @@ function packageGroups(hass, config, now = new Date(), knownIds = []) {
         attention: [], today: [], transit: [], orders: [], delivered: []
     };
     for (const record of records.values()) {
-        if (record.status === 'delivered') groups.delivered.push(record);
-        else if (record.kind === 'order') groups.orders.push(record);
+        if (record.status === 'delivered') {
+            // Deduplicate before hiding older deliveries, so yesterday's
+            // delivered parcel cannot reappear as a stale active notice.
+            const deliveredDay = etaDate(record.statusDate) ||
+                (record.statusDate.includes('T') && dateNumber(record.statusDate)
+                    ? localToday(new Date(record.statusDate), hass.config?.time_zone) : null);
+            if (deliveredDay === today) groups.delivered.push(record);
+        } else if (record.kind === 'order') groups.orders.push(record);
         else if (record.exception || ['out_for_delivery', 'ready_for_pickup'].includes(record.status)) groups.attention.push(record);
         else if (record.eta === today) groups.today.push(record);
         else groups.transit.push(record);
@@ -373,7 +380,7 @@ class MailAndPackagesCardEditor extends i {
 
         return b `
       <div class="card-config">
-    Version: 0.10.0-beta.3
+    Version: 0.10.0-beta.4
         <div>
           <paper-input
             label="Name"
@@ -395,7 +402,7 @@ class MailAndPackagesCardEditor extends i {
             .checked=${this._show_recently_delivered}
             .configValue=${"show_recently_delivered"}
             @change=${this._valueChanged}
-            >Show Recently Delivered Packages</ha-switch>
+            >Show Delivered Today</ha-switch>
             <paper-input
                 label="Package Registry Sensor (optional)"
                 .value=${this._package_registry}
@@ -890,6 +897,9 @@ function hasConfigOrEntityChanged(element, changedProps) {
         previous.themes !== element.hass.themes) {
         return true;
     }
+    if (element._registryDay && element._registryDay !== localToday(new Date(), element.hass.config?.time_zone)) {
+        return true;
+    }
     const entityKeys = [
         "updated", "deliveries_message", "packages_delivered", "packages_in_transit",
         "fedex_packages", "ups_packages", "usps_packages", "amazon_packages",
@@ -968,6 +978,7 @@ class MailAndPackagesCard extends i {
 
         this._knownRegistryIds = registryEntities(this.hass, this._config, this._knownRegistryIds);
         const registry = packageGroups(this.hass, this._config, new Date(), this._knownRegistryIds);
+        this._registryDay = registry?.today;
         return b `
       ${this.renderStyle()}
       <ha-card @click="${this._handleClick}">
@@ -975,7 +986,7 @@ class MailAndPackagesCard extends i {
         ${this.renderPackages(registry)}
         ${this._config.image !== false ? this.renderImage(stateObj) : ""}
         ${this._config.camera !== false ? this.renderCamera(stateObj) : ""}
-        <span class="usps_update">V 0.10.0-beta.3 Checked: ${typeof this.hass.formatEntityState === "function" ? this.hass.formatEntityState(stateObj) : stateObj.state}</span>
+        <span class="usps_update">V 0.10.0-beta.4 Checked: ${typeof this.hass.formatEntityState === "function" ? this.hass.formatEntityState(stateObj) : stateObj.state}</span>
       </ha-card>
     `;
     }
@@ -1106,9 +1117,9 @@ class MailAndPackagesCard extends i {
             ${available ? b`
             <div class="summary-grid">
                 <div><span>Tracked parcels active</span><strong>${counts.activeParcels}</strong></div>
-                <div><span>Tracked parcels delivered</span><strong>${counts.deliveredParcels}</strong></div>
+                <div><span>Tracked parcels delivered today</span><strong>${counts.deliveredParcels}</strong></div>
                 <div><span>Amazon orders active</span><strong>${counts.activeOrders}</strong></div>
-                <div><span>Amazon delivery reports</span><strong>${counts.orderDeliveries}</strong></div>
+                <div><span>Amazon delivery reports today</span><strong>${counts.orderDeliveries}</strong></div>
             </div>
             ${partial ? b`<p class="registry-note">Known records only · Some mailboxes unavailable.</p>` : ''}`
             : b`<p class="registry-note">Package tracking unavailable; counts not known.</p>`}
@@ -1156,8 +1167,8 @@ class MailAndPackagesCard extends i {
             ['Arriving today', groups.today],
             ['In transit / ETA pending', groups.transit],
             ['Amazon orders', groups.orders],
-            ['Recently delivered parcels', this._config.show_recently_delivered !== false ? groups.delivered.filter(r => r.kind === 'tracking') : []],
-            ['Amazon delivery reports', this._config.show_recently_delivered !== false ? groups.delivered.filter(r => r.kind === 'order') : []]
+            ['Delivered today', this._config.show_recently_delivered !== false ? groups.delivered.filter(r => r.kind === 'tracking') : []],
+            ['Amazon delivery reports today', this._config.show_recently_delivered !== false ? groups.delivered.filter(r => r.kind === 'order') : []]
         ].map(([label, records]) => [label, filterRecords(records, this._packageFilter)]);
         const filterLabel = {
             usps:'USPS', ups:'UPS', fedex:'FedEx', amazon:'Amazon', dhl:'DHL',
@@ -1171,7 +1182,6 @@ class MailAndPackagesCard extends i {
             <div class="registry-heading">
                 <div>
                     <h2>Package tracking${filterLabel ? ' · ' + filterLabel : ''}</h2>
-                    <small>From email notifications · Not live carrier tracking</small>
                 </div>
                 ${available ? b`<span class="registry-count">${tracking} shown ${tracking === 1 ? 'parcel' : 'parcels'} · ${orders} ${orders === 1 ? 'order' : 'orders'}</span>` : ''}
                 ${filterLabel ? b`<button class="registry-clear" type="button" @click=${() => this.togglePackageFilter(this._packageFilter)}>Clear filter</button>` : ''}

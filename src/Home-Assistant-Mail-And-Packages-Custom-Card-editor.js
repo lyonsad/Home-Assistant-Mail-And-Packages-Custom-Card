@@ -127,7 +127,7 @@ export class MailAndPackagesCardEditor extends LitElement {
 
         return html `
       <div class="card-config">
-    Version: 0.10.0-beta.3
+    Version: 0.10.0-beta.4
         <div>
           <paper-input
             label="Name"
@@ -149,7 +149,7 @@ export class MailAndPackagesCardEditor extends LitElement {
             .checked=${this._show_recently_delivered}
             .configValue=${"show_recently_delivered"}
             @change=${this._valueChanged}
-            >Show Recently Delivered Packages</ha-switch>
+            >Show Delivered Today</ha-switch>
             <paper-input
                 label="Package Registry Sensor (optional)"
                 .value=${this._package_registry}

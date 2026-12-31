@@ -7,13 +7,13 @@ A custom Home Assistant dashboard card that brings your mail, carrier deliveries
 ## Features
 
 - Carrier summary with USPS, UPS, FedEx, Amazon, Walmart and Home Depot counts and recognizable logos.
-- Optional detailed package view: arrivals today, out-for-delivery items, exceptions, pending shipments, Amazon orders and recent deliveries.
+- Optional detailed package view: arrivals today, out-for-delivery items, exceptions, pending shipments, Amazon orders and today’s deliveries.
 - Automatic discovery of package tracking sensors across multiple mailboxes, with duplicate records combined.
 - USPS Informed Delivery images through the integration's authenticated camera or signed image sensor.
 - Visual configuration editor, localized update times and bundled assets.
 - No additional email access, cloud AI, retailer scraping or tracking-service subscription required.
 
-The card is compatible with the existing [Mail and Packages integration](https://github.com/moralmunky/Home-Assistant-Mail-And-Packages). Individual package details require the optional [package tracking beta](https://github.com/lyonsad/Home-Assistant-Mail-And-Packages/releases/tag/0.6.14-beta.1). Without it, the original summary continues to work.
+The card is compatible with the existing [Mail and Packages integration](https://github.com/moralmunky/Home-Assistant-Mail-And-Packages). Individual package details require the optional [package tracking beta](https://github.com/lyonsad/Home-Assistant-Mail-And-Packages/releases/tag/0.6.14-beta.3). Without it, the original summary continues to work.
 
 <!-- ha-marketplace:exclude-start -->
 ## Installation
@@ -62,28 +62,28 @@ Replace example entity IDs with your own.
 
 ### Individual package tracking (optional)
 
-Install the [package tracking integration beta](https://github.com/lyonsad/Home-Assistant-Mail-And-Packages/releases/tag/0.6.14-beta.1). Retain your existing Mail and Packages configuration; do not delete the existing integration entry just to change the installed code. In the integration's **Configure → General settings**, enable **Enable detailed package tracking (local)**. After the integration has scanned your selected mailboxes, the card discovers the compatible **Tracked packages** sensors automatically.
+Install the [package tracking integration beta](https://github.com/lyonsad/Home-Assistant-Mail-And-Packages/releases/tag/0.6.14-beta.3). Retain your existing Mail and Packages configuration; do not delete the existing integration entry just to change the installed code. In the integration's **Configure → General settings**, enable **Enable detailed package tracking (local)**. After the integration has scanned your selected mailboxes, the card discovers the compatible **Tracked packages** sensors automatically.
 
 The detailed panel is grouped by:
 - Exceptions, out for delivery and ready for pickup
 - Arriving today
 - In transit or awaiting an ETA
 - Amazon orders
-- Recently delivered parcels and separate Amazon delivery reports
+- Parcels delivered today and separate Amazon delivery reports today
 
 Dates use the Home Assistant configured timezone. Duplicate tracking records across mailboxes are combined using the newest status evidence and strongest status on ties. Delivered tracking records remain delivered. Amazon entries are order-level, not individual parcels; a delivery notification does not necessarily confirm that every item in an order arrived. Estimates and status are derived from emails, not live carrier queries.
 
-With a compatible registry, the summary counts **tracked active and recently delivered parcels** separately from **Amazon active orders and delivery reports**. These are distinct, deduplicated email-derived records, not a complete physical parcel inventory. Totals reflect the registry's retention window. Legacy carrier/store counts and delivery-message templates are not used in this view, avoiding conflicts or double-counting with the detailed records. If some registry sensors are unavailable, counts represent known records only; if all are unavailable, counts are unknown.
+With a compatible registry, the summary counts **tracked active parcels and parcels delivered today** separately from **Amazon active orders and today’s delivery reports**. These are distinct, deduplicated email-derived records, not a complete physical parcel inventory. Older delivered records remain available in the underlying registry for deduplication; the dashboard displays deliveries from the current Home Assistant local day only. Legacy carrier/store counts and delivery-message templates are not used in this view, avoiding conflicts or double-counting with the detailed records. If some registry sensors are unavailable, counts represent known records only; if all are unavailable, counts are unknown.
 
 Tap a carrier tile to filter the detail list (tap it again or select **Clear filter** to show all records). Each tile shows the number of visible tracked parcels and/or orders for that carrier. Its separate ↗ link opens the carrier or retailer's website. Tracking links on individual parcel rows open the corresponding tracking page. An Amazon order row retains its order number and, when it matches the standard 17-digit format, includes **View order** to open Amazon's own order-details page. Amazon may require sign-in; the card does not access your account, fetch pages, or scrape order details.
 
-The **Show recently delivered** switch hides delivered rows from both the detail list and carrier tiles, while the summary retains their registry counts. Mail remains separate from parcel counts.
+The **Show delivered today** switch hides delivered rows from both the detail list and carrier tiles, while the summary retains their registry counts. Mail remains separate from parcel counts.
 
 The visual editor provides these optional settings:
 
 ```yaml
 package_details: true              # default: discover compatible sensors
-show_recently_delivered: true      # default: show delivered records
+show_recently_delivered: true      # default: show today’s delivered records
 # package_registry: sensor.mailbox_package_registry  # optional: restrict to one mailbox
 ```
 

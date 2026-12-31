@@ -13,9 +13,9 @@
     </g>
     <g font-size="12" fill="#bbb">
       <text x="42" y="110">Tracked parcels active</text>
-      <text x="295" y="110">Tracked parcels delivered</text>
+      <text x="295" y="110">Tracked parcels delivered today</text>
       <text x="42" y="170">Amazon orders active</text>
-      <text x="295" y="170">Amazon delivery reports</text>
+      <text x="295" y="170">Amazon delivery reports today</text>
     </g>
     <g font-size="20" font-weight="600"><text x="42" y="134">1</text><text x="295" y="134">1</text><text x="42" y="194">1</text><text x="295" y="194">1</text></g>
     <text x="30" y="257" font-size="13" fill="#ddd">Mail: 2</text>
@@ -28,15 +28,14 @@
     <path d="M30 289H530" stroke="#444"/>
     <text x="30" y="317" font-size="20" font-weight="600">Package tracking</text>
     <text x="530" y="317" text-anchor="end" font-size="13" fill="#bbb">2 shown parcels · 2 orders</text>
-    <text x="30" y="338" font-size="12" fill="#bbb">From email notifications · Not live carrier tracking</text>
     <text x="30" y="367" font-size="14" font-weight="600" fill="#bbb">Needs attention / out for delivery</text>
     <text x="30" y="393" font-size="15" font-weight="600">FedEx</text><text x="530" y="393" text-anchor="end" font-size="13">Out for delivery</text>
     <text x="30" y="412" font-size="12" fill="#bbb">Tracking: DEMO-001</text><text x="530" y="412" text-anchor="end" font-size="12" fill="#bbb">ETA Today</text>
     <text x="30" y="441" font-size="14" font-weight="600" fill="#bbb">Amazon orders</text>
     <text x="30" y="464" font-size="14">Amazon order · DEMO-ORDER</text><text x="530" y="464" text-anchor="end" font-size="13">In transit</text>
-    <text x="30" y="493" font-size="14" font-weight="600" fill="#bbb">Recently delivered parcels</text>
+    <text x="30" y="493" font-size="14" font-weight="600" fill="#bbb">Delivered today</text>
     <text x="30" y="516" font-size="14">UPS · DEMO-002</text><text x="530" y="516" text-anchor="end" font-size="13">Delivered</text>
-    <text x="30" y="545" font-size="14" font-weight="600" fill="#bbb">Amazon delivery reports</text>
+    <text x="30" y="545" font-size="14" font-weight="600" fill="#bbb">Amazon delivery reports today</text>
     <text x="530" y="545" text-anchor="end" font-size="13">Delivery reported</text>
   </g>
 </svg>

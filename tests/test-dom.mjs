@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { Window } from 'happy-dom';
+import { localToday } from '../src/package-registry.js';
+const today = localToday(new Date());
 
 const window = new Window({ url: 'http://homeassistant.test/' });
 for (const name of ['window', 'document', 'customElements', 'HTMLElement', 'Document', 'DocumentFragment', 'ShadowRoot', 'CSSStyleSheet', 'Event', 'CustomEvent', 'Node']) {
@@ -81,7 +83,7 @@ const order = {
 };
 const delivered = {
     id:'dhl:tracking:DEMO456', carrier:'dhl', kind:'tracking', identifier:'DEMO456',
-    status:'delivered', tracking_url:'https://www.dhl.com/track'
+    status:'delivered', status_date:today, tracking_url:'https://www.dhl.com/track'
 };
 const fixture = {state:'1', attributes:{source:'email_notifications', packages:[parcel,order,delivered], active_orders:1, recently_delivered:1}};
 const previous = card.hass;
@@ -92,7 +94,7 @@ assert.equal(card.shadowRoot.querySelectorAll('.registry-item').length, 3);
 assert.ok(card.shadowRoot.textContent.includes('Tracked parcels active'));
 assert.ok(card.shadowRoot.textContent.includes('2 shown parcels'));
 assert.ok(card.shadowRoot.textContent.includes('Amazon order'));
-assert.ok(card.shadowRoot.textContent.includes('Recently delivered'));
+assert.ok(card.shadowRoot.textContent.includes('Delivered today'));
 assert.ok(card.shadowRoot.textContent.includes('<img src="https://attacker.test/tracking">'));
 assert.equal(card.shadowRoot.querySelector('img[src="https://attacker.test/tracking"]'), null);
 assert.equal(card.shadowRoot.querySelector('a[href^="javascript:"]'), null);
@@ -135,18 +137,23 @@ assert.equal(card.shadowRoot.querySelector('.package-registry'), null);
 // Synthetic shape mirrors the reported discrepancy: two order delivery
 // reports, one tracked parcel delivered, one active order; no true total.
 const order1 = {...order, identifier:'000-0000000-0000000', id:'amazon:order:000-0000000-0000000', status:'in_transit'};
-const order2 = {...order, identifier:'000-0000000-0000001', id:'amazon:order:000-0000000-0000001', status:'delivered'};
-const order3 = {...order, identifier:'000-0000000-0000002', id:'amazon:order:000-0000000-0000002', status:'delivered'};
-const deliveredUps = {...parcel, status:'delivered', merchant:'example.test'};
-const current = {...fixture, attributes:{...fixture.attributes,packages:[order1,order2,order3,deliveredUps]}};
+const order2 = {...order, identifier:'000-0000000-0000001', id:'amazon:order:000-0000000-0000001', status:'delivered',status_date:today};
+const order3 = {...order, identifier:'000-0000000-0000002', id:'amazon:order:000-0000000-0000002', status:'delivered',status_date:today};
+const deliveredUps = {...parcel, status:'delivered',status_date:today, merchant:'example.test'};
+const olderFedex = {id:'fedex:tracking:OLD-DELIVERY',carrier:'fedex',kind:'tracking',identifier:'OLD-DELIVERY',status:'delivered',status_date:'2020-01-01'};
+const olderOrder = {...order2,identifier:'000-0000000-0000003',id:'amazon:order:000-0000000-0000003',status_date:'2020-01-01'};
+const current = {...fixture, attributes:{...fixture.attributes,packages:[order1,order2,order3,deliveredUps,olderFedex,olderOrder]}};
 const conflicting = {...previous.states,'sensor.packages_delivered':{state:'7'},'sensor.home_depot':{state:'3'},
     'sensor.package_registry':current,'sensor.second_registry':current};
 card.setConfig({...config,packages_delivered:'sensor.packages_delivered'});
 card.hass = {states:conflicting};
 await card.updateComplete;
 const summary = () => Object.fromEntries([...card.shadowRoot.querySelectorAll('.summary-grid > div')].map(el=>[el.querySelector('span').textContent,el.querySelector('strong').textContent]));
-assert.deepEqual(summary(), {'Tracked parcels active':'0','Tracked parcels delivered':'1','Amazon orders active':'1','Amazon delivery reports':'2'});
+assert.deepEqual(summary(), {'Tracked parcels active':'0','Tracked parcels delivered today':'1','Amazon orders active':'1','Amazon delivery reports today':'2'});
 assert.equal(filter('Home Depot'),undefined);
+assert.equal(filter('FedEx'),undefined);
+assert.ok(!card.shadowRoot.textContent.includes('OLD-DELIVERY'));
+assert.ok(!card.shadowRoot.textContent.includes('Not live carrier tracking'));
 assert.ok(!card.shadowRoot.textContent.includes('Email-derived records'));
 assert.ok(!card.shadowRoot.textContent.includes('not an exact physical parcel total'));
 assert.equal(filter('Amazon').querySelector('small').textContent, '3 orders');

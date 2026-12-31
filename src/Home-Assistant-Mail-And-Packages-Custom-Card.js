@@ -1,4 +1,4 @@
-import { registryEntities, packageGroups, registrySummary, filterRecords, amazonOrderUrl } from './package-registry.js';
+import { registryEntities, packageGroups, registrySummary, filterRecords, amazonOrderUrl, localToday } from './package-registry.js';
 import { CARRIER_LOGOS } from './carrier-logos.js';
 import { LitElement, html } from 'lit';
 import './Home-Assistant-Mail-And-Packages-Custom-Card-editor.js';
@@ -34,6 +34,9 @@ function hasConfigOrEntityChanged(element, changedProps) {
     if (previous.language !== element.hass.language ||
         previous.selectedLanguage !== element.hass.selectedLanguage ||
         previous.themes !== element.hass.themes) {
+        return true;
+    }
+    if (element._registryDay && element._registryDay !== localToday(new Date(), element.hass.config?.time_zone)) {
         return true;
     }
     const entityKeys = [
@@ -114,6 +117,7 @@ class MailAndPackagesCard extends LitElement {
 
         this._knownRegistryIds = registryEntities(this.hass, this._config, this._knownRegistryIds);
         const registry = packageGroups(this.hass, this._config, new Date(), this._knownRegistryIds);
+        this._registryDay = registry?.today;
         return html `
       ${this.renderStyle()}
       <ha-card @click="${this._handleClick}">
@@ -121,7 +125,7 @@ class MailAndPackagesCard extends LitElement {
         ${this.renderPackages(registry)}
         ${this._config.image !== false ? this.renderImage(stateObj) : ""}
         ${this._config.camera !== false ? this.renderCamera(stateObj) : ""}
-        <span class="usps_update">V 0.10.0-beta.3 Checked: ${typeof this.hass.formatEntityState === "function" ? this.hass.formatEntityState(stateObj) : stateObj.state}</span>
+        <span class="usps_update">V 0.10.0-beta.4 Checked: ${typeof this.hass.formatEntityState === "function" ? this.hass.formatEntityState(stateObj) : stateObj.state}</span>
       </ha-card>
     `;
     }
@@ -252,9 +256,9 @@ class MailAndPackagesCard extends LitElement {
             ${available ? html`
             <div class="summary-grid">
                 <div><span>Tracked parcels active</span><strong>${counts.activeParcels}</strong></div>
-                <div><span>Tracked parcels delivered</span><strong>${counts.deliveredParcels}</strong></div>
+                <div><span>Tracked parcels delivered today</span><strong>${counts.deliveredParcels}</strong></div>
                 <div><span>Amazon orders active</span><strong>${counts.activeOrders}</strong></div>
-                <div><span>Amazon delivery reports</span><strong>${counts.orderDeliveries}</strong></div>
+                <div><span>Amazon delivery reports today</span><strong>${counts.orderDeliveries}</strong></div>
             </div>
             ${partial ? html`<p class="registry-note">Known records only · Some mailboxes unavailable.</p>` : ''}`
             : html`<p class="registry-note">Package tracking unavailable; counts not known.</p>`}
@@ -302,8 +306,8 @@ class MailAndPackagesCard extends LitElement {
             ['Arriving today', groups.today],
             ['In transit / ETA pending', groups.transit],
             ['Amazon orders', groups.orders],
-            ['Recently delivered parcels', this._config.show_recently_delivered !== false ? groups.delivered.filter(r => r.kind === 'tracking') : []],
-            ['Amazon delivery reports', this._config.show_recently_delivered !== false ? groups.delivered.filter(r => r.kind === 'order') : []]
+            ['Delivered today', this._config.show_recently_delivered !== false ? groups.delivered.filter(r => r.kind === 'tracking') : []],
+            ['Amazon delivery reports today', this._config.show_recently_delivered !== false ? groups.delivered.filter(r => r.kind === 'order') : []]
         ].map(([label, records]) => [label, filterRecords(records, this._packageFilter)]);
         const filterLabel = {
             usps:'USPS', ups:'UPS', fedex:'FedEx', amazon:'Amazon', dhl:'DHL',
@@ -317,7 +321,6 @@ class MailAndPackagesCard extends LitElement {
             <div class="registry-heading">
                 <div>
                     <h2>Package tracking${filterLabel ? ' · ' + filterLabel : ''}</h2>
-                    <small>From email notifications · Not live carrier tracking</small>
                 </div>
                 ${available ? html`<span class="registry-count">${tracking} shown ${tracking === 1 ? 'parcel' : 'parcels'} · ${orders} ${orders === 1 ? 'order' : 'orders'}</span>` : ''}
                 ${filterLabel ? html`<button class="registry-clear" type="button" @click=${() => this.togglePackageFilter(this._packageFilter)}>Clear filter</button>` : ''}
