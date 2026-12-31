@@ -373,7 +373,7 @@ class MailAndPackagesCardEditor extends i {
 
         return b `
       <div class="card-config">
-    Version: 0.10.0-beta.2
+    Version: 0.10.0-beta.3
         <div>
           <paper-input
             label="Name"
@@ -975,7 +975,7 @@ class MailAndPackagesCard extends i {
         ${this.renderPackages(registry)}
         ${this._config.image !== false ? this.renderImage(stateObj) : ""}
         ${this._config.camera !== false ? this.renderCamera(stateObj) : ""}
-        <span class="usps_update">V 0.10.0-beta.2 Checked: ${typeof this.hass.formatEntityState === "function" ? this.hass.formatEntityState(stateObj) : stateObj.state}</span>
+        <span class="usps_update">V 0.10.0-beta.3 Checked: ${typeof this.hass.formatEntityState === "function" ? this.hass.formatEntityState(stateObj) : stateObj.state}</span>
       </ha-card>
     `;
     }
@@ -1110,7 +1110,7 @@ class MailAndPackagesCard extends i {
                 <div><span>Amazon orders active</span><strong>${counts.activeOrders}</strong></div>
                 <div><span>Amazon delivery reports</span><strong>${counts.orderDeliveries}</strong></div>
             </div>
-            <p class="registry-note">${partial ? 'Known records only · Some mailboxes unavailable. ' : ''}Email-derived records, not an exact physical parcel total.</p>`
+            ${partial ? b`<p class="registry-note">Known records only · Some mailboxes unavailable.</p>` : ''}`
             : b`<p class="registry-note">Package tracking unavailable; counts not known.</p>`}
             <div class="registry-tiles" @click=${event => event.stopPropagation()}>
                 ${mail !== undefined ? b`

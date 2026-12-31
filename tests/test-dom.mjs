@@ -147,6 +147,8 @@ await card.updateComplete;
 const summary = () => Object.fromEntries([...card.shadowRoot.querySelectorAll('.summary-grid > div')].map(el=>[el.querySelector('span').textContent,el.querySelector('strong').textContent]));
 assert.deepEqual(summary(), {'Tracked parcels active':'0','Tracked parcels delivered':'1','Amazon orders active':'1','Amazon delivery reports':'2'});
 assert.equal(filter('Home Depot'),undefined);
+assert.ok(!card.shadowRoot.textContent.includes('Email-derived records'));
+assert.ok(!card.shadowRoot.textContent.includes('not an exact physical parcel total'));
 assert.equal(filter('Amazon').querySelector('small').textContent, '3 orders');
 assert.equal(filter('UPS').querySelector('small').textContent,'1 parcel');
 assert.equal(card.shadowRoot.querySelectorAll('.registry-order-link').length,3);

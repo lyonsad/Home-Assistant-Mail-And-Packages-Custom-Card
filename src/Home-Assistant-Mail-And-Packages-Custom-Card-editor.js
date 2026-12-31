@@ -127,7 +127,7 @@ export class MailAndPackagesCardEditor extends LitElement {
 
         return html `
       <div class="card-config">
-    Version: 0.10.0-beta.2
+    Version: 0.10.0-beta.3
         <div>
           <paper-input
             label="Name"
