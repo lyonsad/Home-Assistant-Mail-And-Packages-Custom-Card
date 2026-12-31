@@ -100,6 +100,18 @@ export class MailAndPackagesCardEditor extends LitElement {
         return this._config.details !== false;
     }
 
+    get _package_details() {
+        return this._config.package_details !== false;
+    }
+
+    get _show_recently_delivered() {
+        return this._config.show_recently_delivered !== false;
+    }
+
+    get _package_registry() {
+        return this._config.package_registry || "";
+    }
+
     render() {
         if (!this.hass || !this._config) {
             return html ``;
@@ -115,7 +127,7 @@ export class MailAndPackagesCardEditor extends LitElement {
 
         return html `
       <div class="card-config">
-    Version: 0.8.0
+    Version: 0.10.0-beta.1
         <div>
           <paper-input
             label="Name"
@@ -128,6 +140,23 @@ export class MailAndPackagesCardEditor extends LitElement {
             .configValue="${"details"}"
             @change="${this._valueChanged}"
             >Show Details</ha-switch>
+            <ha-switch
+            .checked=${this._package_details}
+            .configValue=${"package_details"}
+            @change=${this._valueChanged}
+            >Show Package Tracking (when available)</ha-switch>
+            <ha-switch
+            .checked=${this._show_recently_delivered}
+            .configValue=${"show_recently_delivered"}
+            @change=${this._valueChanged}
+            >Show Recently Delivered Packages</ha-switch>
+            <paper-input
+                label="Package Registry Sensor (optional)"
+                .value=${this._package_registry}
+                .configValue=${"package_registry"}
+                @value-changed=${this._valueChanged}
+            ></paper-input>
+            <small>Leave blank to combine tracking records from all compatible mailboxes.</small>
           ${customElements.get("ha-entity-picker")
             ? html`
                 <ha-entity-picker
@@ -542,7 +571,7 @@ export class MailAndPackagesCardEditor extends LitElement {
             return;
         }
         const target = ev.target;
-        if (this[`_${target.configValue}`] === target.value) {
+        if (this[`_${target.configValue}`] === (target.checked !== undefined ? target.checked : target.value)) {
             return;
         }
         if (target.configValue) {
@@ -578,5 +607,7 @@ export class MailAndPackagesCardEditor extends LitElement {
     }
 }
 
-customElements.define("mail-and-packages-card-editor", MailAndPackagesCardEditor);
+if (!customElements.get("mail-and-packages-card-editor")) {
+    customElements.define("mail-and-packages-card-editor", MailAndPackagesCardEditor);
+}
 

@@ -21,10 +21,13 @@ Steps to reproduce the behavior:
 A clear and concise description of what you expected to happen.
 
 **Screenshots or Error**
-If applicable, add screenshots to help explain your problem.
+If applicable, add synthetic or redacted screenshots to help explain your problem. Do not post tracking numbers, order IDs, names, addresses, mail images, mailbox identifiers, tokens, or credentials.
 
 **Hass environment (please complete the following information):**
-- Type of install
+- Home Assistant version
+- Card version
+- Mail and Packages integration version
+- Install source (Marketplace, legacy HACS, manual)
 - OS
 
 **Desktop (please complete the following information):**
