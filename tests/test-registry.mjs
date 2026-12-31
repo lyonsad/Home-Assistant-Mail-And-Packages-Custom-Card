@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { packageGroups, registryEntities, safeTrackingUrl, localToday } from '../src/package-registry.js';
+import { packageGroups, registryEntities, safeTrackingUrl, localToday, amazonOrderUrl, retailerKey, registrySummary, filterRecords } from '../src/package-registry.js';
 
 const today = '2026-12-31';
 const now = new Date('2027-01-01T02:00:00Z'); // still Dec 31 in HA's timezone
@@ -49,11 +49,24 @@ assert.equal(result.groups.today[0].tracking_url,'https://www.ups.com/track');
 assert.deepEqual(result.groups.transit.map(x=>x.id), [f.id]);
 assert.equal(result.groups.transit[0].eta, null);
 assert.equal(result.available, 2);
+assert.deepEqual(registrySummary(result.groups),{activeParcels:4,deliveredParcels:1,activeOrders:1,orderDeliveries:1});
+const orderNum = '000-0000000-0000000';
+assert.equal(amazonOrderUrl({...d,identifier:orderNum}), 'https://www.amazon.com/gp/your-account/order-details?orderID='+orderNum);
+for (const identifier of ['x',orderNum+'&redirect=evil',orderNum+'\n','https://example.com','<img/>']) assert.equal(amazonOrderUrl({...d,identifier}),null);
+assert.equal(amazonOrderUrl({...a,identifier:orderNum}),null);
+assert.equal(retailerKey({...a,merchant:'shipping.homedepot.com'}),'home_depot');
+assert.equal(retailerKey({...a,merchant:'walmart.com'}),'walmart');
+for (const merchant of ['Home Depot','notwalmart.com','walmart.com.example.net','user@walmart.com']) assert.equal(retailerKey({...a,merchant}),null);
+assert.deepEqual(filterRecords([a,{...b,merchant:'shipping.homedepot.com'}],'home_depot'),[{...b,merchant:'shipping.homedepot.com'}]);
+assert.deepEqual(filterRecords([a,b],'fedex'),[b]);
 const newer = packageGroups({states:{...states, 'sensor.beta':sensor([{...a, status:'in_transit', eta:'2027-01-03', status_date:'2026-12-31T12:00:00Z'}])}}, {}, now);
 assert.equal(newer.groups.transit.find(x=>x.id===a.id).eta, '2027-01-03');
 const unavailable = packageGroups({states:{'sensor.alpha':{...states['sensor.alpha'],state:'unavailable'}}}, {}, now);
 assert.equal(unavailable.available, 0);
 assert.equal(unavailable.groups.today.length, 0);
+assert.equal(packageGroups({states:{}},{package_registry:'sensor.missing'},now).available,0);
+assert.equal(packageGroups({states:{'sensor.example_package_registry':{state:'unavailable'}}},{},now).available,0);
+assert.equal(packageGroups({states:{'sensor.bad':{state:'0',attributes:{source:'email_notifications'}}}},{},now).available,0);
 for (const url of ['http://www.ups.com/track', 'javascript:alert(1)', 'https://www.ups.com.attacker.test', 'https://www.ups.com@attacker.test', 'https://user@www.ups.com', 'https://www.ups.com:8443/track', 'https://www.fedex.com/track']) {
     assert.equal(safeTrackingUrl({...a, tracking_url:url}), null);
 }

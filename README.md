@@ -69,9 +69,15 @@ The detailed panel is grouped by:
 - Arriving today
 - In transit or awaiting an ETA
 - Amazon orders
-- Recently delivered
+- Recently delivered parcels and separate Amazon delivery reports
 
 Dates use the Home Assistant configured timezone. Duplicate tracking records across mailboxes are combined using the newest status evidence and strongest status on ties. Delivered tracking records remain delivered. Amazon entries are order-level, not individual parcels; a delivery notification does not necessarily confirm that every item in an order arrived. Estimates and status are derived from emails, not live carrier queries.
+
+With a compatible registry, the summary counts **tracked active and recently delivered parcels** separately from **Amazon active orders and delivery reports**. These are distinct, deduplicated email-derived records, not a complete physical parcel inventory. Totals reflect the registry's retention window. Legacy carrier/store counts and delivery-message templates are not used in this view, avoiding conflicts or double-counting with the detailed records. If some registry sensors are unavailable, counts represent known records only; if all are unavailable, counts are unknown.
+
+Tap a carrier tile to filter the detail list (tap it again or select **Clear filter** to show all records). Each tile shows the number of visible tracked parcels and/or orders for that carrier. Its separate ↗ link opens the carrier or retailer's website. Tracking links on individual parcel rows open the corresponding tracking page. An Amazon order row retains its order number and, when it matches the standard 17-digit format, includes **View order** to open Amazon's own order-details page. Amazon may require sign-in; the card does not access your account, fetch pages, or scrape order details.
+
+The **Show recently delivered** switch hides delivered rows from both the detail list and carrier tiles, while the summary retains their registry counts. Mail remains separate from parcel counts.
 
 The visual editor provides these optional settings:
 
@@ -81,7 +87,7 @@ show_recently_delivered: true      # default: show delivered records
 # package_registry: sensor.mailbox_package_registry  # optional: restrict to one mailbox
 ```
 
-Set `package_details: false` to retain a summary-only card. An unavailable registry is shown as unavailable, not as zero deliveries.
+Set `package_details: false` to retain the original legacy summary-only card. Without a compatible registry, the card also uses the original summary and its configured legacy sensors. An explicitly selected registry that becomes unavailable is shown as unavailable, not as zero deliveries.
 
 ### Walmart and Home Depot
 
@@ -92,7 +98,7 @@ walmart_packages: sensor.mail_walmart_packages
 home_depot_packages: sensor.mail_home_depot_packages
 ```
 
-Leave an optional store field unset to omit it.
+Leave an optional store field unset to omit it. These legacy sensors are used in summary-only mode or when no package registry is present. With a package registry, Walmart and Home Depot are shown only if a retained record has an associated merchant domain belonging to that retailer. These optional retailer tiles overlap carrier tiles; they are filters, not additional parcels to add to a total.
 
 ### USPS mail images
 

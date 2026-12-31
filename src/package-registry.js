@@ -17,14 +17,61 @@ const TRACKING_HOSTS = {
     ontrac: ['ontrac.com', 'www.ontrac.com']
 };
 
-export function registryEntities(hass, config) {
+export function registryEntities(hass, config, knownIds = []) {
     if (config.package_details === false) return [];
     const states = hass?.states || {};
-    const selected = typeof config.package_registry === 'string' && config.package_registry
-        ? [config.package_registry] : Object.keys(states);
-    return selected.sort().filter(id => id.startsWith('sensor.') &&
-        states[id]?.attributes?.source === 'email_notifications' &&
-        Array.isArray(states[id]?.attributes?.packages));
+    // An explicitly selected registry that disappears should be reported
+    // unavailable, not quietly replaced by unrelated legacy counts.
+    if (typeof config.package_registry === 'string' && config.package_registry.startsWith('sensor.')) {
+        return [config.package_registry];
+    }
+    return Object.keys(states).sort().filter(id => {
+        const entity = states[id];
+        const unavailable = ['unknown', 'unavailable'].includes(entity?.state);
+        return id.startsWith('sensor.') && (
+            entity?.attributes?.source === 'email_notifications' ||
+            (unavailable && (knownIds.includes(id) || id.endsWith('_package_registry')))
+        );
+    });
+}
+
+// Never use an order number as a tracking number. Open only a fixed
+// first-party URL with Amazon's documented 17-digit order number format.
+export function amazonOrderUrl(record) {
+    if (record?.carrier !== 'amazon' || record.kind !== 'order' ||
+        typeof record.identifier !== 'string' || record.identifier.length !== 19 ||
+        !/^\d{3}-\d{7}-\d{7}$/.test(record.identifier)) return null;
+    return 'https://www.amazon.com/gp/your-account/order-details?orderID=' +
+        encodeURIComponent(record.identifier);
+}
+
+// A merchant filter is only available for independently recognized sender
+// domains. Never infer a retailer from a description, carrier, or legacy total.
+export function retailerKey(record) {
+    const domain = typeof record?.merchant === 'string' ? record.merchant.trim().toLowerCase() : '';
+    if (!/^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/.test(domain)) return null;
+    if (domain === 'walmart.com' || domain.endsWith('.walmart.com')) return 'walmart';
+    if (domain === 'homedepot.com' || domain.endsWith('.homedepot.com')) return 'home_depot';
+    return null;
+}
+
+export function registrySummary(groups) {
+    const records = Object.values(groups).flat();
+    const counts = {activeParcels: 0, deliveredParcels: 0, activeOrders: 0, orderDeliveries: 0};
+    for (const record of records) {
+        if (record.kind === 'order') {
+            counts[record.status === 'delivered' ? 'orderDeliveries' : 'activeOrders']++;
+        } else {
+            counts[record.status === 'delivered' ? 'deliveredParcels' : 'activeParcels']++;
+        }
+    }
+    return counts;
+}
+
+export function filterRecords(records, key) {
+    if (!key) return records;
+    if (key === 'walmart' || key === 'home_depot') return records.filter(record => retailerKey(record) === key);
+    return records.filter(record => record.carrier === key);
 }
 
 export function safeTrackingUrl(record) {
@@ -120,14 +167,16 @@ export function localToday(now, timeZone) {
     }
 }
 
-export function packageGroups(hass, config, now = new Date()) {
-    const ids = registryEntities(hass, config);
+export function packageGroups(hass, config, now = new Date(), knownIds = []) {
+    const ids = registryEntities(hass, config, knownIds);
     if (!ids.length) return null;
     const records = new Map();
     let available = 0;
     for (const id of ids) {
         const entity = hass.states[id];
-        if (['unknown', 'unavailable'].includes(entity.state)) continue;
+        if (!entity || ['unknown', 'unavailable'].includes(entity.state) ||
+            entity.attributes?.source !== 'email_notifications' ||
+            !Array.isArray(entity.attributes.packages)) continue;
         available++;
         const attrs = entity.attributes;
         for (const field of ['packages', 'active_orders', 'recently_delivered']) {
