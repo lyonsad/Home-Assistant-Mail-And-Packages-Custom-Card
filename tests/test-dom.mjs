@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { Window } from 'happy-dom';
+import { localToday } from '../src/package-registry.js';
+const today = localToday(new Date());
 
 const window = new Window({ url: 'http://homeassistant.test/' });
 for (const name of ['window', 'document', 'customElements', 'HTMLElement', 'Document', 'DocumentFragment', 'ShadowRoot', 'CSSStyleSheet', 'Event', 'CustomEvent', 'Node']) {
@@ -81,7 +83,7 @@ const order = {
 };
 const delivered = {
     id:'dhl:tracking:DEMO456', carrier:'dhl', kind:'tracking', identifier:'DEMO456',
-    status:'delivered', tracking_url:'https://www.dhl.com/track'
+    status:'delivered', status_date:today, tracking_url:'https://www.dhl.com/track'
 };
 const fixture = {state:'1', attributes:{source:'email_notifications', packages:[parcel,order,delivered], active_orders:1, recently_delivered:1}};
 const previous = card.hass;
@@ -89,9 +91,10 @@ assert.equal(card.shadowRoot.querySelector('.package-registry'), null);
 card.hass = {...previous, states:{...previous.states,'sensor.package_registry':fixture,'sensor.second_registry':fixture}};
 await card.updateComplete;
 assert.equal(card.shadowRoot.querySelectorAll('.registry-item').length, 3);
-assert.ok(card.shadowRoot.textContent.includes('1 active parcel'));
+assert.ok(card.shadowRoot.textContent.includes('Tracked parcels active'));
+assert.ok(card.shadowRoot.textContent.includes('2 shown parcels'));
 assert.ok(card.shadowRoot.textContent.includes('Amazon order'));
-assert.ok(card.shadowRoot.textContent.includes('Recently delivered'));
+assert.ok(card.shadowRoot.textContent.includes('Delivered today'));
 assert.ok(card.shadowRoot.textContent.includes('<img src="https://attacker.test/tracking">'));
 assert.equal(card.shadowRoot.querySelector('img[src="https://attacker.test/tracking"]'), null);
 assert.equal(card.shadowRoot.querySelector('a[href^="javascript:"]'), null);
@@ -100,6 +103,25 @@ assert.equal(link.rel, 'noopener noreferrer');
 clicked = undefined;
 link.dispatchEvent(new Event('click', {bubbles:true, cancelable:true}));
 assert.equal(clicked, undefined);
+const filters = () => [...card.shadowRoot.querySelectorAll('.registry-filter')];
+const filter = name => filters().find(button => button.getAttribute('aria-label').startsWith('Filter details: '+name+','));
+filter('UPS').click();
+await card.updateComplete;
+assert.equal(card.shadowRoot.querySelectorAll('.registry-item').length,1);
+assert.equal(filter('UPS').getAttribute('aria-pressed'),'true');
+assert.equal(clicked,undefined);
+filter('UPS').click();
+await card.updateComplete;
+assert.equal(card.shadowRoot.querySelectorAll('.registry-item').length,3);
+filter('Amazon').click();
+await card.updateComplete;
+assert.equal(card.shadowRoot.querySelectorAll('.registry-item').length,1);
+assert.ok(card.shadowRoot.querySelector('.registry-heading h2').textContent.includes('Amazon'));
+card.shadowRoot.querySelector('.registry-clear').click();
+await card.updateComplete;
+assert.equal(card.shadowRoot.querySelectorAll('.registry-item').length,3);
+assert.equal(filter('Amazon').getAttribute('aria-pressed'),'false');
+assert.equal(card.shadowRoot.querySelector('a.registry-site[aria-label="Open UPS website"]').rel,'noopener noreferrer');
 card.setConfig({...config,show_recently_delivered:false});
 await card.updateComplete;
 assert.equal(card.shadowRoot.querySelectorAll('.registry-item').length, 2);
@@ -112,6 +134,57 @@ await card.updateComplete;
 card.hass = previous;
 await card.updateComplete;
 assert.equal(card.shadowRoot.querySelector('.package-registry'), null);
+// Synthetic shape mirrors the reported discrepancy: two order delivery
+// reports, one tracked parcel delivered, one active order; no true total.
+const order1 = {...order, identifier:'000-0000000-0000000', id:'amazon:order:000-0000000-0000000', status:'in_transit'};
+const order2 = {...order, identifier:'000-0000000-0000001', id:'amazon:order:000-0000000-0000001', status:'delivered',status_date:today};
+const order3 = {...order, identifier:'000-0000000-0000002', id:'amazon:order:000-0000000-0000002', status:'delivered',status_date:today};
+const deliveredUps = {...parcel, status:'delivered',status_date:today, merchant:'example.test'};
+const olderFedex = {id:'fedex:tracking:OLD-DELIVERY',carrier:'fedex',kind:'tracking',identifier:'OLD-DELIVERY',status:'delivered',status_date:'2020-01-01'};
+const olderOrder = {...order2,identifier:'000-0000000-0000003',id:'amazon:order:000-0000000-0000003',status_date:'2020-01-01'};
+const current = {...fixture, attributes:{...fixture.attributes,packages:[order1,order2,order3,deliveredUps,olderFedex,olderOrder]}};
+const conflicting = {...previous.states,'sensor.packages_delivered':{state:'7'},'sensor.home_depot':{state:'3'},
+    'sensor.package_registry':current,'sensor.second_registry':current};
+card.setConfig({...config,packages_delivered:'sensor.packages_delivered'});
+card.hass = {states:conflicting};
+await card.updateComplete;
+const summary = () => Object.fromEntries([...card.shadowRoot.querySelectorAll('.summary-grid > div')].map(el=>[el.querySelector('span').textContent,el.querySelector('strong').textContent]));
+assert.deepEqual(summary(), {'Tracked parcels active':'0','Tracked parcels delivered today':'1','Amazon orders active':'1','Amazon delivery reports today':'2'});
+assert.equal(filter('Home Depot'),undefined);
+assert.equal(filter('FedEx'),undefined);
+assert.ok(!card.shadowRoot.textContent.includes('OLD-DELIVERY'));
+assert.ok(!card.shadowRoot.textContent.includes('Not live carrier tracking'));
+assert.ok(!card.shadowRoot.textContent.includes('Email-derived records'));
+assert.ok(!card.shadowRoot.textContent.includes('not an exact physical parcel total'));
+assert.equal(filter('Amazon').querySelector('small').textContent, '3 orders');
+assert.equal(filter('UPS').querySelector('small').textContent,'1 parcel');
+assert.equal(card.shadowRoot.querySelectorAll('.registry-order-link').length,3);
+assert.equal(card.shadowRoot.querySelector('.registry-order-link').getAttribute('href'),'https://www.amazon.com/gp/your-account/order-details?orderID=000-0000000-0000000');
+filter('Amazon').click();
+await card.updateComplete;
+assert.equal(card.shadowRoot.querySelectorAll('.registry-item').length,3);
+assert.equal(card.shadowRoot.querySelectorAll('.registry-section').length,2);
+card.shadowRoot.querySelector('.registry-clear').click();
+await card.updateComplete;
+card.hass = {states:{...conflicting,'sensor.second_registry':{state:'unavailable'}}};
+await card.updateComplete;
+assert.ok(card.shadowRoot.textContent.includes('Known records only'));
+// An unavailable compatible entity with all registry attributes gone must
+// not fall back to the unrelated 7-delivery / Home Depot legacy totals.
+card.hass = {states:{...conflicting,'sensor.package_registry':{state:'unavailable'},'sensor.second_registry':{state:'unavailable'}}};
+await card.updateComplete;
+assert.equal(card.shadowRoot.querySelector('.summary-grid'),null);
+assert.ok(card.shadowRoot.textContent.includes('counts not known'));
+assert.equal(card.shadowRoot.querySelector('.registry-count'),null);
+assert.equal(filters().length,0);
+assert.ok(!card.shadowRoot.textContent.includes('Deliveries: 7'));
+card.setConfig({...config,package_details:false,packages_delivered:'sensor.packages_delivered'});
+await card.updateComplete;
+assert.ok(card.shadowRoot.textContent.includes('Deliveries: 7'));
+assert.ok(card.shadowRoot.textContent.includes('Home Depot: 3'));
+card.setConfig(config);
+card.hass = previous;
+await card.updateComplete;
 const editor = await card.constructor.getConfigElement();
 editor.hass = card.hass;
 document.body.append(editor);

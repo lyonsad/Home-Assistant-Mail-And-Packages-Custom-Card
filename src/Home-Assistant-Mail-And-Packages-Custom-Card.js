@@ -1,4 +1,4 @@
-import { registryEntities, packageGroups } from './package-registry.js';
+import { registryEntities, packageGroups, registrySummary, filterRecords, amazonOrderUrl, localToday } from './package-registry.js';
 import { CARRIER_LOGOS } from './carrier-logos.js';
 import { LitElement, html } from 'lit';
 import './Home-Assistant-Mail-And-Packages-Custom-Card-editor.js';
@@ -21,7 +21,7 @@ const fireEvent = (node, type, detail, options) => {
 };
 
 function hasConfigOrEntityChanged(element, changedProps) {
-    if (changedProps.has("_config")) {
+    if (changedProps.has("_config") || changedProps.has("_packageFilter")) {
         return true;
     }
     if (!changedProps.has("hass")) {
@@ -36,13 +36,16 @@ function hasConfigOrEntityChanged(element, changedProps) {
         previous.themes !== element.hass.themes) {
         return true;
     }
+    if (element._registryDay && element._registryDay !== localToday(new Date(), element.hass.config?.time_zone)) {
+        return true;
+    }
     const entityKeys = [
         "updated", "deliveries_message", "packages_delivered", "packages_in_transit",
         "fedex_packages", "ups_packages", "usps_packages", "amazon_packages",
         "walmart_packages", "home_depot_packages", "usps_mail", "gif_sensor", "camera_entity"
     ];
-    const previousRegistries = registryEntities(previous, element._config);
-    const currentRegistries = registryEntities(element.hass, element._config);
+    const previousRegistries = registryEntities(previous, element._config, element._knownRegistryIds);
+    const currentRegistries = registryEntities(element.hass, element._config, previousRegistries);
     if (previousRegistries.length !== currentRegistries.length ||
         currentRegistries.some(id => previous.states[id] !== element.hass.states[id]) ||
         previous.config?.time_zone !== element.hass.config?.time_zone) {
@@ -58,6 +61,7 @@ class MailAndPackagesCard extends LitElement {
     static get properties() {
         return {
             _config: {},
+            _packageFilter: {state: true},
             hass: {}
         };
     }
@@ -78,6 +82,7 @@ class MailAndPackagesCard extends LitElement {
             throw new Error("The sensor sensor.mail_updated is not found or not defined in lovelace.");
         }
         this._config = config;
+        this._packageFilter = undefined;
     }
 
     shouldUpdate(changedProps) {
@@ -110,14 +115,17 @@ class MailAndPackagesCard extends LitElement {
       `;
         }
 
+        this._knownRegistryIds = registryEntities(this.hass, this._config, this._knownRegistryIds);
+        const registry = packageGroups(this.hass, this._config, new Date(), this._knownRegistryIds);
+        this._registryDay = registry?.today;
         return html `
       ${this.renderStyle()}
       <ha-card @click="${this._handleClick}">
-        ${this._config.details !== false ? this.renderDetails(stateObj) : ""}
-        ${this.renderPackages()}
+        ${this._config.details !== false ? (registry ? this.renderRegistrySummary(registry) : this.renderDetails(stateObj)) : ""}
+        ${this.renderPackages(registry)}
         ${this._config.image !== false ? this.renderImage(stateObj) : ""}
         ${this._config.camera !== false ? this.renderCamera(stateObj) : ""}
-        <span class="usps_update">V 0.10.0-beta.1 Checked: ${typeof this.hass.formatEntityState === "function" ? this.hass.formatEntityState(stateObj) : stateObj.state}</span>
+        <span class="usps_update">V 0.10.0-beta.4 Checked: ${typeof this.hass.formatEntityState === "function" ? this.hass.formatEntityState(stateObj) : stateObj.state}</span>
       </ha-card>
     `;
     }
@@ -222,30 +230,104 @@ class MailAndPackagesCard extends LitElement {
     `;
     }
 
-    renderPackages() {
-        const result = packageGroups(this.hass, this._config);
+    // Registry numbers are explicitly observed records, never totals inferred
+    // from legacy email count sensors. Retailer tiles overlap carrier tiles.
+    renderRegistrySummary(registry) {
+        const {groups, available, total} = registry;
+        const counts = registrySummary(groups);
+        const partial = available < total;
+        const mail = this._config.usps_mail ? this.hass.states[this._config.usps_mail]?.state ?? 'unavailable' : undefined;
+        const visible = this._config.show_recently_delivered === false
+            ? Object.entries(groups).filter(([key]) => key !== 'delivered').flatMap(([, records]) => records)
+            : Object.values(groups).flat();
+        const carriers = [
+            ['usps', 'USPS', 'https://informeddelivery.usps.com/'],
+            ['ups', 'UPS', 'https://www.ups.com/us/en/track/ups-my-choice'],
+            ['fedex', 'FedEx', 'https://www.fedex.com/en-us/tracking.html'],
+            ['amazon', 'Amazon', 'https://www.amazon.com/gp/css/order-history/'],
+            ['dhl', 'DHL', 'https://www.dhl.com/'],
+            ['ontrac', 'OnTrac', 'https://www.ontrac.com/'],
+            ['walmart', 'Walmart', 'https://www.walmart.com/orders'],
+            ['home_depot', 'Home Depot', 'https://www.homedepot.com/myaccount/purchase-history']
+        ];
+        return html`
+        <div class="details">
+            ${this._config.name ? html`<div class="title">${this._config.name}</div>` : ''}
+            ${available ? html`
+            <div class="summary-grid">
+                <div><span>Tracked parcels active</span><strong>${counts.activeParcels}</strong></div>
+                <div><span>Tracked parcels delivered today</span><strong>${counts.deliveredParcels}</strong></div>
+                <div><span>Amazon orders active</span><strong>${counts.activeOrders}</strong></div>
+                <div><span>Amazon delivery reports today</span><strong>${counts.orderDeliveries}</strong></div>
+            </div>
+            ${partial ? html`<p class="registry-note">Known records only · Some mailboxes unavailable.</p>` : ''}`
+            : html`<p class="registry-note">Package tracking unavailable; counts not known.</p>`}
+            <div class="registry-tiles" @click=${event => event.stopPropagation()}>
+                ${mail !== undefined ? html`
+                <a class="registry-mail" href="https://informeddelivery.usps.com/" target="_blank" rel="noopener noreferrer">
+                    <span class="mail-badge"><ha-icon icon="mdi:${mail > 0 ? 'mailbox-open-up' : 'mailbox-outline'}"></ha-icon></span>
+                    Mail: ${mail}
+                </a>` : ''}
+                ${available ? carriers.map(([key,label,url]) => {
+                    const records = filterRecords(visible, key);
+                    if (!records.length) return '';
+                    const tracking = records.filter(record => record.kind === 'tracking').length;
+                    const orders = records.length - tracking;
+                    const detail = [tracking ? tracking + (tracking === 1 ? ' parcel' : ' parcels') : '',
+                        orders ? orders + (orders === 1 ? ' order' : ' orders') : ''].filter(Boolean).join(' · ');
+                    return html`
+                    <div class="registry-tile">
+                        <button class="registry-filter" type="button"
+                            aria-pressed=${String(this._packageFilter === key)}
+                            aria-label=${'Filter details: ' + label + ', ' + detail}
+                            @click=${() => this.togglePackageFilter(key)}>
+                            ${CARRIER_LOGOS[key] ? html`<img class="carrier-logo" src=${CARRIER_LOGOS[key]} alt="" width="24" height="24">`
+                                : html`<ha-icon icon="mdi:package-variant-closed"></ha-icon>`}
+                            <span><strong>${label}</strong><small>${detail}</small></span>
+                        </button>
+                        <a class="registry-site" href=${url} target="_blank" rel="noopener noreferrer"
+                            title=${'Open ' + label + ' website'} aria-label=${'Open ' + label + ' website'}>↗</a>
+                    </div>`;
+                }) : ''}
+            </div>
+            ${available && this._config.show_recently_delivered === false ? html`<small class="registry-note">Delivered rows are hidden from the detail list and carrier tiles.</small>` : ''}
+        </div>`;
+    }
+
+    togglePackageFilter(key) {
+        this._packageFilter = this._packageFilter === key ? undefined : key;
+    }
+
+    renderPackages(result) {
         if (!result) return "";
         const {groups, available, total, today} = result;
-        const packageCount = groups.attention.length + groups.today.length + groups.transit.length;
         const sections = [
             ['Needs attention / out for delivery', groups.attention],
             ['Arriving today', groups.today],
             ['In transit / ETA pending', groups.transit],
             ['Amazon orders', groups.orders],
-            ['Recently delivered', this._config.show_recently_delivered !== false ? groups.delivered : []]
-        ];
+            ['Delivered today', this._config.show_recently_delivered !== false ? groups.delivered.filter(r => r.kind === 'tracking') : []],
+            ['Amazon delivery reports today', this._config.show_recently_delivered !== false ? groups.delivered.filter(r => r.kind === 'order') : []]
+        ].map(([label, records]) => [label, filterRecords(records, this._packageFilter)]);
+        const filterLabel = {
+            usps:'USPS', ups:'UPS', fedex:'FedEx', amazon:'Amazon', dhl:'DHL',
+            ontrac:'OnTrac', walmart:'Walmart', home_depot:'Home Depot'
+        }[this._packageFilter];
+        const displayed = sections.flatMap(([, records]) => records);
+        const tracking = displayed.filter(record => record.kind === 'tracking').length;
+        const orders = displayed.length - tracking;
         return html`
         <section class="package-registry" aria-label="Package tracking details" @click=${event => event.stopPropagation()}>
             <div class="registry-heading">
                 <div>
-                    <h2>Package tracking</h2>
-                    <small>From email notifications · Not live carrier tracking</small>
+                    <h2>Package tracking${filterLabel ? ' · ' + filterLabel : ''}</h2>
                 </div>
-                <span class="registry-count">${packageCount} active ${packageCount === 1 ? 'parcel' : 'parcels'}</span>
+                ${available ? html`<span class="registry-count">${tracking} shown ${tracking === 1 ? 'parcel' : 'parcels'} · ${orders} ${orders === 1 ? 'order' : 'orders'}</span>` : ''}
+                ${filterLabel ? html`<button class="registry-clear" type="button" @click=${() => this.togglePackageFilter(this._packageFilter)}>Clear filter</button>` : ''}
             </div>
             ${available < total ? html`<p class="registry-note">${available === 0 ? 'Package tracking unavailable.' : 'Some mailbox tracking data is unavailable.'}</p>` : ''}
-            ${available && !sections.some(([, records]) => records.length)
-                ? html`<p class="registry-note">No tracked packages or orders.</p>` : ''}
+            ${available && !displayed.length
+                ? html`<p class="registry-note">${filterLabel ? 'No matching tracked packages or orders.' : 'No tracked packages or orders.'}</p>` : ''}
             ${sections.map(([label, records]) => records.length ? html`
                 <div class="registry-section">
                     <h3>${label}<span>${records.length}</span></h3>
@@ -260,6 +342,7 @@ class MailAndPackagesCard extends LitElement {
     renderPackage(record, today) {
         const logo = CARRIER_LOGOS[record.carrier];
         const eta = record.eta === today ? 'Today' : record.eta;
+        const orderUrl = amazonOrderUrl(record);
         return html`
         <li class="registry-item ${record.exception ? 'registry-exception' : ''}">
             <div class="registry-carrier">
@@ -274,7 +357,8 @@ class MailAndPackagesCard extends LitElement {
                 ${record.description ? html`<div class="registry-description-text">${record.description}</div>` : ''}
                 <div class="registry-identifier">
                     ${record.kind === 'tracking' ? 'Tracking: ' : 'Order: '}
-                    ${record.tracking_url ? html`<a href=${record.tracking_url} target="_blank" rel="noopener noreferrer">${record.identifier}</a>` : record.identifier}
+                    ${record.kind === 'tracking' && record.tracking_url ? html`<a href=${record.tracking_url} target="_blank" rel="noopener noreferrer">${record.identifier}</a>` : record.identifier}
+                    ${orderUrl ? html`<a class="registry-order-link" href=${orderUrl} target="_blank" rel="noopener noreferrer">View order ↗</a>` : ''}
                 </div>
             </div>
             <div class="registry-meta">
@@ -440,6 +524,61 @@ class MailAndPackagesCard extends LitElement {
                     margin-top: 1em;
                 }
 
+                .summary-grid {
+                    display: grid;
+                    grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+                    gap: .45rem;
+                    margin-top: .65rem;
+                }
+                .summary-grid > div {
+                    border: 1px solid var(--divider-color, #7775);
+                    border-radius: .5rem;
+                    display: flex;
+                    flex-direction: column;
+                    gap: .15rem;
+                    padding: .5rem;
+                }
+                .summary-grid span { font-size: .8rem; color: var(--secondary-text-color); }
+                .summary-grid strong { font-size: 1.2rem; }
+                .registry-tiles {
+                    display: flex;
+                    align-items: center;
+                    flex-wrap: wrap;
+                    gap: .45rem;
+                }
+                .registry-tile {
+                    display: flex;
+                    align-items: center;
+                    border: 1px solid var(--divider-color, #7775);
+                    border-radius: .55rem;
+                    max-width: 100%;
+                    overflow: hidden;
+                }
+                .registry-filter, .registry-clear {
+                    font: inherit;
+                    color: var(--primary-text-color);
+                    background: transparent;
+                    cursor: pointer;
+                    border: none;
+                }
+                .registry-filter {
+                    display: flex;
+                    align-items: center;
+                    gap: .45rem;
+                    padding: .4rem;
+                    text-align: left;
+                    min-height: 44px;
+                }
+                .registry-filter[aria-pressed="true"] {
+                    background: var(--secondary-background-color, #7773);
+                    box-shadow: inset 0 -3px var(--primary-color, #039be5);
+                }
+                .registry-filter span { display: flex; flex-direction: column; }
+                .registry-filter small { color: var(--secondary-text-color); white-space: nowrap; }
+                .registry-site { padding: .5rem; text-decoration: none; font-size: 1.1rem; }
+                .registry-mail { display:flex; align-items:center; gap:.35rem; }
+                .registry-clear { border: 1px solid var(--divider-color, #7775); border-radius: .4rem; padding: .35rem; }
+                .registry-order-link { display: inline-block; margin-left: .45rem; }
                 .package-registry {
                     cursor: default;
                     border-top: 1px solid var(--divider-color, #7775);
